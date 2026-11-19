@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import random
 import re
 import statistics
 import sys
@@ -33,7 +34,27 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ROOT, WORK, fmt_ts  # noqa: E402
+from common import BOT_CHECK, BOT_HELP, ROOT, WORK, fmt_ts, ydl_auth  # noqa: E402
+
+WORKERS = 3          # parallel metadata requests (more = faster, but YouTube blocks sooner)
+BOT_LIMIT = 3        # this many "not a bot" refusals → stop hammering and give up
+
+
+class _Log:
+    """yt-dlp logger: stays quiet but counts the anti-bot refusals."""
+    bot = 0
+
+    def debug(self, msg): pass
+    def info(self, msg): pass
+    def warning(self, msg): pass
+
+    def error(self, msg):
+        if BOT_CHECK in msg:
+            _Log.bot += 1
+
+
+def blocked() -> bool:
+    return _Log.bot >= BOT_LIMIT
 
 CONFIG = ROOT / "discover.json"
 OUT_DIR = WORK / "discover"
@@ -55,7 +76,17 @@ TOPIC_RE = re.compile(
     r"programador(es|a)?|dev(s|eloper)?|desenvolvedor(es|a)?|software|c[oó]digo|"
     r"chatgpt|openai|claude|gemini|llm|rob[oô]s?|automa[cç][aã]o|computador|"
     r"hackers?|ciberseguran[cç]a|startups?|big techs?|nvidia|apple|google|microsoft|"
-    r"celular|smartphone|gadgets?|setup|internet|algoritmos?|cloud)\b", re.I)
+    r"celular|smartphone|gadgets?|setup|internet|algoritmos?|cloud|"
+    # ciência/espaço/energia: público geral curioso por tecnologia (ex.: Sérgio Sacani)
+    r"ci[eê]ncia|cientistas?|espa[cç]o|nasa|spacex|astronomia|universo|sat[eé]lites?|foguetes?|"
+    r"qu[aâ]ntic[oa]s?|f[ií]sica|carros? el[eé]tricos?|drones?|energia nuclear|apag[aã]o)\b", re.I)
+# Conteúdo feito para quem programa: não é excluído, só perde posição no ranking
+# (o canal mira tecnologia para o público geral). Peso em discover.json "dev_penalty".
+DEV_RE = re.compile(
+    r"\b(programa[cç][aã]o|programador(es|a)?|devs?|developers?|desenvolvedor(es|a)?|"
+    r"carreira (em|de) (ti|tech|programa[cç][aã]o)|vagas? (de|em) ti|"
+    r"javascript|typescript|python|java|react|node(js)?|backend|front-?end|full-?stack|"
+    r"c[oó]digo|framework|linguagem de programa[cç][aã]o|git(hub)?|sql|leetcode|bootcamp)\b", re.I)
 # "IA"/"AI" only in caps: lowercase "ia"/"ai" are common Portuguese words (eu ia, e aí).
 TOPIC_CAPS_RE = re.compile(r"\b(I\.?A\.?s?|AI)\b")
 
@@ -72,7 +103,8 @@ def _ydl(**extra):
     import yt_dlp
 
     return yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "skip_download": True,
-                             "ignoreerrors": True, **extra})
+                             "ignoreerrors": True, "logger": _Log(),
+                             "sleep_interval_requests": 0.5, **ydl_auth(), **extra})
 
 
 def _window(days: int) -> int:
@@ -102,6 +134,9 @@ def channel_uploads(url: str, limit: int) -> list[dict]:
 
 def details(vid: str) -> dict | None:
     """Full metadata in original language (lang=pt avoids auto-translated titles)."""
+    if blocked():
+        return None
+    time.sleep(random.uniform(0.3, 1.2))  # spread requests: a burst is what triggers the bot check
     with _ydl(extractor_args={"youtube": {"lang": ["pt"]}}) as y:
         e = y.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
     if not e:
@@ -124,7 +159,7 @@ def details(vid: str) -> dict | None:
 
 
 # ---------------------------------------------------------------- scoring
-def score(v: dict, chan_median: float | None, now: float) -> dict:
+def score(v: dict, chan_median: float | None, now: float, dev_penalty: float = 0) -> dict:
     age_days = max((now - (v["timestamp"] or now)) / 86400, 0.25)
     heat = v["views"] / age_days
     outlier = v["views"] / chan_median if chan_median else None
@@ -135,10 +170,13 @@ def score(v: dict, chan_median: float | None, now: float) -> dict:
         rank += 6 * math.log2(min(max(outlier, 0.25), 8))
     rank += 3 if hits else 0
     rank += 2 if v["heatmap"] else 0
+    # dev: pelo título/tags (o que define o público), não por menção solta na descrição
+    dev = bool(DEV_RE.search(v["_topic"][:400]))
+    rank -= dev_penalty if dev else 0
     return {**v, "age_days": round(age_days, 1), "heat": round(heat),
             "outlier": round(outlier, 2) if outlier else None,
             "like_rate": round(100 * v["likes"] / v["views"], 1) if v["views"] else 0,
-            "product_hits": hits, "rank": round(rank, 1)}
+            "product_hits": hits, "dev": dev, "rank": round(rank, 1)}
 
 
 def _fmt_n(n: float) -> str:
@@ -164,8 +202,10 @@ def main() -> None:
     min_dur = cfg.get("min_duration", 600)
     per_query = cfg.get("per_query", 15)
     queries = (a.query or []) + ([] if a.query else cfg.get("queries", []))
-    channels = [] if a.no_channels else cfg.get("channels", [])
-    perm = {c.get("name", "").lower(): c.get("permission", "?") for c in channels}
+    all_channels = cfg.get("channels", [])
+    # "monitor": false = canal só com permissão anotada (pela galeria), sem varrer uploads
+    channels = [] if a.no_channels else [c for c in all_channels if c.get("monitor", True) and c.get("url")]
+    perm = {c.get("name", "").strip().lower(): c.get("permission", "?") for c in all_channels}
     t0 = time.time()
 
     # 1. candidates
@@ -190,13 +230,15 @@ def main() -> None:
 
     # 2. full metadata (parallel)
     vids: list[dict] = []
-    with ThreadPoolExecutor(6) as ex:
+    with ThreadPoolExecutor(WORKERS) as ex:
         for n, d in enumerate(ex.map(details, long_ids), 1):
             if d:
                 d["via"] = cands[d["id"]].get("via", "")
                 vids.append(d)
             if n % 10 == 0 or n == len(long_ids):
                 log(f"[detalhes] {n}/{len(long_ids)}")
+    if blocked():
+        sys.exit(f"[detalhes] ERRO: {BOT_HELP}")
     now = datetime.now(timezone.utc).timestamp()
     langs = tuple(cfg.get("languages", ["pt"]))
     min_views = cfg.get("min_views", 10000)
@@ -215,7 +257,7 @@ def main() -> None:
     need = {v["channel_url"] for v in by_heat if v["channel_url"]} - set(medians)
     if need:
         log(f"[baseline] média de {len(need)} canais...")
-        with ThreadPoolExecutor(6) as ex:
+        with ThreadPoolExecutor(WORKERS) as ex:
             for url, ups in zip(need, ex.map(lambda u: channel_uploads(u, 15), need)):
                 views = [u["views"] for u in ups if u.get("views")]
                 if views:
@@ -226,7 +268,8 @@ def main() -> None:
             if v["channel"].lower() == ch.get("name", "").lower() and ch["url"] in medians:
                 medians.setdefault(v["channel_url"], medians[ch["url"]])
 
-    ranked = sorted((score(v, medians.get(v["channel_url"]), now) for v in vids),
+    dev_penalty = float(cfg.get("dev_penalty", 8))
+    ranked = sorted((score(v, medians.get(v["channel_url"]), now, dev_penalty) for v in vids),
                     key=lambda v: v["rank"], reverse=True)[:top]
 
     # 4. outputs
@@ -235,7 +278,7 @@ def main() -> None:
     for v in ranked:
         v.pop("_text", None)
         v.pop("_topic", None)
-        v["permission"] = perm.get(v["channel"].lower(), "?")
+        v["permission"] = perm.get(v["channel"].strip().lower(), "?")
     (OUT_DIR / f"{stamp}.json").write_text(json.dumps(ranked, ensure_ascii=False, indent=1),
                                            encoding="utf-8")
     md = [f"# Descoberta — {datetime.now():%d/%m/%Y %H:%M}",

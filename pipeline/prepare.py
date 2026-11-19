@@ -23,7 +23,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import WORK, fmt_ts, load_audio, load_json, save_json, setup_cuda_dlls  # noqa: E402
+from common import (BOT_CHECK, BOT_HELP, WORK, fmt_ts, load_audio, load_json, save_json,  # noqa: E402
+                    setup_cuda_dlls, ydl_auth)
 
 # hf_xet stalled at 0 bytes on this Windows box; plain HTTP download works.
 os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
@@ -36,8 +37,9 @@ KEEP_INFO = ["id", "title", "channel", "uploader", "duration", "view_count", "li
 
 # ---------------------------------------------------------------- download
 def _progress_hook():
-    """Readable one-line progress every ~10% per stream (works in logs/pipes)."""
-    last: dict[str, int] = {}
+    """Readable one-line progress (works in logs/pipes): at most every ~3 s and only when the
+    percentage moved, so slow connections still show life without flooding the log."""
+    last: dict[str, tuple[int, float]] = {}
 
     def hook(d):
         name = Path(d.get("filename") or "?").name
@@ -50,13 +52,15 @@ def _progress_hook():
             else:
                 return
             total = total or 0
-            step = pct // 10 * 10
-            if step > last.get(name, -10):
-                last[name] = step
+            prev_pct, prev_t = last.get(name, (-1, 0.0))
+            now = time.time()
+            if pct > prev_pct and (now - prev_t >= 3 or pct // 10 > prev_pct // 10):
+                last[name] = (pct, now)
                 speed = (d.get("speed") or 0) / 1e6
                 eta = d.get("eta")
-                print(f"[download] {name}: {pct:3d}% de {total / 1e6:.0f} MB"
-                      f" · {speed:.1f} MB/s · ETA {int(eta) if eta is not None else '?'}s",
+                size = f"{total / 1e6:.0f} MB" if total else "tamanho ainda desconhecido"
+                left = f"{int(eta) // 60}:{int(eta) % 60:02d}" if eta is not None else "?"
+                print(f"[download] {name}: {pct:3d}% de {size} · {speed:.1f} MB/s · faltam {left}",
                       flush=True)
         elif d["status"] == "finished":
             print(f"[download] {name}: concluído", flush=True)
@@ -67,7 +71,7 @@ def _progress_hook():
 def download(url: str, max_height: int = 1080) -> Path:
     import yt_dlp
 
-    with yt_dlp.YoutubeDL({"quiet": True, "skip_download": True, "noplaylist": True}) as ydl:
+    with yt_dlp.YoutubeDL({"quiet": True, "skip_download": True, "noplaylist": True, **ydl_auth()}) as ydl:
         info = ydl.extract_info(url, download=False)
     vid = info["id"]
     wd = WORK / vid
@@ -107,6 +111,7 @@ def _ydl_opts(fmt: str, outtmpl: Path) -> dict:
         "retries": 10,
         "fragment_retries": 10,
         "progress_hooks": [_progress_hook()],
+        **ydl_auth(),
     }
 
 
@@ -374,7 +379,12 @@ def main() -> None:
                     help="resolução máxima do download (720 baixa ~metade)")
     a = ap.parse_args()
 
-    wd = download(a.url, a.max_height)
+    try:
+        wd = download(a.url, a.max_height)
+    except Exception as e:  # noqa: BLE001
+        if BOT_CHECK in str(e):
+            sys.exit(f"[download] ERRO: {BOT_HELP}")
+        raise
     words = transcribe(wd, None if a.lang == "auto" else a.lang, a.model)
     write_transcript(wd, words)
     write_signals(wd, words)

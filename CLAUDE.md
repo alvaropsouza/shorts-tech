@@ -15,6 +15,12 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
   estados revisar/aprovado/publicado → `output/<id>/status.json` (migra `published.json`),
   atalhos (`?`), apagar corte/vídeo → `output/.lixeira/` com restaurar; `work/<id>` só é
   apagado se marcado (definitivo)
+  Tela inicial = "Seus vídeos" (fontes com cortes) + "Vídeos em alta"; a mesa de corte abre por vídeo
+  (`#v/<id>`, Esc/← Vídeos volta). Descobrir: ranking do discover.py, roda discover/prepare em segundo plano (jobs em memória,
+  1 prepare por vez), descartar (`work/discover/hidden.json`), permissão por canal grava em
+  `discover.json` (canal novo entra com `"monitor": false`, discover.py não varre)
+  Preparo: botão 1080p ou 720p, progresso real lido do log (fase/%/faltam), pendentes salvos em
+  `work/.jobs.json` e retomados ao reiniciar a galeria (mata prepare.py órfão; yt-dlp continua o .part).
 - `pipeline/discover.py` (config `discover.json`) → `work/discover/<data>.md|json`: ranking de
   vídeos-fonte em alta (heat = views/dia, outlier vs mediana do canal). Skill `/trends` interpreta.
 
@@ -26,4 +32,10 @@ Notas de ambiente:
 - Download: vídeo HD via HLS/m3u8 (https grande dá 403/estrangula) + áudio da faixa
   *original* via https (HLS só traz faixas dubladas automáticas), muxados sem recodificar.
   Fallback: formato combinado. `--max-height 720` p/ internet lenta. Cliente `mweb` não serve (SABR).
+- Anti-robô do YouTube ("Sign in to confirm you're not a bot", bloqueio por IP após muitas requisições):
+  `cookies.txt` (Netscape) na raiz, gitignored, ou env `YT_COOKIES_BROWSER=firefox` → `common.ydl_auth()`
+  usado por prepare/discover. Chrome no Windows não exporta cookies pro yt-dlp de forma confiável.
+  Galeria: selo de login no Descobrir (`common.cookies_status`), preparo bloqueado tenta de novo
+  sozinho (20 min, 60 min; na hora se surgir cookies.txt novo); discover.py usa 3 workers + pausa e
+  desiste após 3 recusas.
 - HuggingFace: `HF_HUB_DISABLE_XET=1` (xet travava em 0 bytes no Windows).

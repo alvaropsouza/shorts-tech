@@ -4,3 +4,6 @@ output/
 models/
 fonts/
 __pycache__/
+
+# cookies do YouTube (sessão logada): nunca versionar
+cookies.txt

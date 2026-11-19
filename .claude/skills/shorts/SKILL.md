@@ -18,7 +18,10 @@ Python do projeto: `.venv/Scripts/python.exe` (Windows). Rode tudo a partir da r
 Objetivo nº 1 é **monetizar** via programa de afiliados do YouTube Shopping (Shopee /
 Mercado Livre): marcar produtos no Short e ganhar comissão por venda. Mas canal que só
 fala de produto não cresce — o conteúdo é o que traz público. Então o mix é:
-- **~70% `conteudo`**: IA, carreira dev, salário, opinião forte, histórias — o que viraliza
+- **~70% `conteudo`**: IA no dia a dia, Big Techs, golpes e segurança digital, ciência e futuro,
+  opinião forte, histórias — o que viraliza com o **público geral**. Evite trechos que só fazem
+  sentido para quem programa (jargão de código, carreira dev, stack); se o vídeo for dev, prefira
+  os momentos que um leigo entende
   e traz inscritos. Avaliado só pela rubrica do passo 3.
 - **~30% `produto`**: corte em que o produto **está no assunto** de forma natural — convidado
   fala do setup, do gadget, da ferramenta física, do livro, do que mudou a produtividade
@@ -152,11 +155,16 @@ Idioma de título/descrição/hook = idioma do vídeo (PT-BR por padrão).
   Num corte `produto`, a descrição pode convidar de leve ("o setup dele tá marcado aqui") —
   sem virar anúncio.
 - Nos limites de `segments`, o `end` é o **fim** (`e`) da última palavra em `words.json`.
-- `music`: trilha de fundo (nome do arquivo em `assets/music/`, sem extensão). Escolha pelo
-  clima: tensão/hacker → `Stay_the_Course`; mistério/ritmo/negócios → `Rising_Tide`;
-  nostalgia/retrô → `Airship_Serenity`. Só faixas com licença que permite monetizar
-  (Kevin MacLeod/incompetech, CC BY 4.0 — catálogo em incompetech.com/music/royalty-free/pieces.json;
-  sem vocal). **Sempre** acrescente o crédito no fim da `description`:
+- `music`: trilha de fundo (nome do arquivo em `assets/music/`, sem extensão). **Leia
+  `assets/music/catalog.json`**: 15 faixas com `mood` (tensao, misterio, energia, inspirador,
+  reflexivo) e `use` (para que tipo de corte serve). Escolha pelo clima do corte e **varie**:
+  não repita a mesma faixa em cortes seguidos do mesmo vídeo nem use sempre as mesmas.
+  Fala densa/explicativa pede faixa discreta (Screen_Saver, Limit_70, Space_Jazz); tensão
+  e revelação pedem as de `tensao`/`misterio`. Só faixas com licença que permite monetizar
+  (Kevin MacLeod/incompetech, CC BY 4.0, sem vocal). Para incluir faixa nova: catálogo em
+  incompetech.com/music/royalty-free/pieces.json, baixe em `mp3-royaltyfree/<filename>` e
+  registre no `catalog.json`. **Sempre** acrescente no fim da `description` o `credit` da
+  faixa no catálogo:
   `Música: "<faixa>" — Kevin MacLeod (incompetech.com). Licença CC BY 4.0: http://creativecommons.org/licenses/by/4.0/`.
   Nunca use música famosa/protegida (Content ID tira a monetização). Nível já calibrado
   (~18 dB abaixo da voz); `--music-lufs` ajusta, `--no-music` desliga.

@@ -396,7 +396,19 @@ def thumbs_for_clip(src: Path, out_dir: Path, cid: str, duration: float, debug: 
     return res
 
 
+LOCK = ".thumbs.lock"  # quem está gerando capas desta pasta (render ou galeria): nunca dois ao mesmo tempo
+
+
 def run_source(out_dir: Path, only: set[str] | None = None, debug: bool = False) -> dict:
+    lock = out_dir / LOCK
+    lock.write_text(str(os.getpid()), encoding="utf-8")
+    try:
+        return _run_source(out_dir, only, debug)
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def _run_source(out_dir: Path, only: set[str] | None, debug: bool) -> dict:
     ensure_model()
     results = load_json(out_dir / "results.json") if (out_dir / "results.json").exists() else {}
     tpath = out_dir / "thumbs.json"
@@ -409,7 +421,8 @@ def run_source(out_dir: Path, only: set[str] | None = None, debug: bool = False)
         if not src.exists():
             continue
         thumbs[cid] = thumbs_for_clip(src, out_dir, cid, float(r.get("duration") or 0), dbg)
-        print(f"  [capa {cid}] " + ", ".join(f"{fmt_ts(x['t'])} {x['why']} ({x['score']:.2f})" for x in thumbs[cid]))
+        print(f"  [capa {cid}] " + ", ".join(f"{fmt_ts(x['t'])} {x['why']} ({x['score']:.2f})" for x in thumbs[cid]), flush=True)
+        save_json(tpath, thumbs)  # a galeria mostra as capas corte a corte
     thumbs = {k: v for k, v in thumbs.items() if k in results}  # drop clips that no longer exist
     save_json(tpath, thumbs)
     return thumbs

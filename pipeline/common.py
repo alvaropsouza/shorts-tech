@@ -31,6 +31,72 @@ HAND_MODEL_URL = (
     "hand_landmarker/float16/latest/hand_landmarker.task"
 )
 
+# YouTube às vezes exige login ("Sign in to confirm you're not a bot"), em geral depois de
+# muitas requisições do mesmo IP. Cookies de uma conta logada resolvem:
+#   1. cookies.txt na raiz do projeto (formato Netscape, exportado do navegador) — preferido
+#   2. variável YT_COOKIES_BROWSER=firefox (ou edge/chrome; Chrome no Windows costuma falhar)
+COOKIES_FILE = ROOT / "cookies.txt"
+BOT_CHECK = "Sign in to confirm"
+
+
+def ydl_auth() -> dict:
+    """Extra yt-dlp options with the user's YouTube cookies, when configured."""
+    if COOKIES_FILE.exists() and COOKIES_FILE.stat().st_size > 0:
+        return {"cookiefile": str(COOKIES_FILE)}
+    browser = os.environ.get("YT_COOKIES_BROWSER", "").strip()
+    if browser:
+        return {"cookiesfrombrowser": (browser,)}
+    return {}
+
+
+AUTH_COOKIES = {"SAPISID", "__Secure-1PSID", "__Secure-3PSID", "SID", "LOGIN_INFO"}
+
+
+def cookies_status() -> dict:
+    """What the pipeline will use to authenticate on YouTube, and whether it still looks valid."""
+    import time
+    browser = os.environ.get("YT_COOKIES_BROWSER", "").strip()
+    if not (COOKIES_FILE.exists() and COOKIES_FILE.stat().st_size > 0):
+        return {"mode": "browser", "browser": browser} if browser else {"mode": "none"}
+    now = time.time()
+    expiries, n, yt = [], 0, False
+    for line in COOKIES_FILE.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.startswith("#HttpOnly_"):
+            line = line[len("#HttpOnly_"):]
+        elif not line.strip() or line.startswith("#"):
+            continue
+        f = line.split("\t")
+        if len(f) < 7:
+            continue
+        n += 1
+        domain, name = f[0], f[5]
+        if "youtube.com" in domain:
+            yt = True
+        if name in AUTH_COOKIES and ("youtube.com" in domain or "google.com" in domain):
+            try:
+                exp = float(f[4])
+            except ValueError:
+                exp = 0
+            if exp > 0:
+                expiries.append(exp)
+    st = {"mode": "file", "cookies": n, "youtube": yt, "logged": bool(expiries),
+          "mtime": COOKIES_FILE.stat().st_mtime}
+    if expiries:
+        st["expires"] = min(expiries)
+        st["expired"] = min(expiries) < now
+    return st
+
+
+BOT_HELP = (
+    "O YouTube pediu login para baixar (checagem anti-robô; costuma vir depois de muitas "
+    "requisições do mesmo IP). Saídas:\n"
+    "  a) esperar algumas horas e tentar de novo;\n"
+    "  b) salvar os cookies do YouTube em cookies.txt na raiz do projeto (extensão "
+    "'Get cookies.txt LOCALLY', numa janela anônima logada, de preferência numa conta "
+    "secundária) — o pipeline usa sozinho;\n"
+    "  c) ou definir YT_COOKIES_BROWSER=firefox se você usa o Firefox logado."
+)
+
 OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
 
 # Windows consoles default to cp1252; force UTF-8 so accents print fine.

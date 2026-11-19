@@ -34,7 +34,7 @@ Leia o `.md` e o `.json`. Métricas:
 Para cada vídeo promissor, avalie (o script não sabe isso — você sabe):
 | Critério | O que olhar |
 |---|---|
-| **Tema quente pro público BR tech** | IA e emprego, mercado dev, salário, treta, notícia grande. Descarte o que passou no filtro mas não é tech (economia geral, política, entretenimento). |
+| **Tema quente pro público BR geral** | IA no dia a dia, Big Techs, golpes/hackers, celulares, ciência e futuro, treta, notícia grande. Vídeos marcados `dev` (feitos para quem programa) perdem prioridade: só valem se tiverem momentos que um leigo entende. Descarte o que passou no filtro mas não é tech/ciência (economia geral, política, entretenimento). |
 | **Rende cortes** | Podcast/conversa com rosto e opiniões fortes = ótimo pro pipeline. Tutorial de tela, live de código, review muito visual = fraco (layout `fit`, pouco gancho falado). Duração longa = mais garimpo. |
 | **Potencial de produto** | Fala de setup, gadget, ferramenta física, livro? Marca o corte como `produto` lá no `/shorts`. |
 | **Fonte original** | Se o vídeo já é de um canal de cortes, prefira o episódio original. |
