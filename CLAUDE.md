@@ -16,11 +16,23 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
   atalhos (`?`), apagar corte/vídeo → `output/.lixeira/` com restaurar; `work/<id>` só é
   apagado se marcado (definitivo)
   Tela inicial = "Seus vídeos" (fontes com cortes) + "Vídeos em alta"; a mesa de corte abre por vídeo
-  (`#v/<id>`, Esc/← Vídeos volta). Descobrir: ranking do discover.py, roda discover/prepare em segundo plano (jobs em memória,
+  (`#v/<id>`, Esc/← Vídeos volta). "Excluir vídeo" leva output/<id> + work/<id> juntos para a lixeira
+  (restaurável; espaço só sai ao esvaziar). "Bloquear canal" → `"block": true` no discover.json
+  (some do ranking e discover.py ignora). Descobrir: ranking do discover.py, roda discover/prepare em segundo plano (jobs em memória,
   1 prepare por vez), descartar (`work/discover/hidden.json`), permissão por canal grava em
   `discover.json` (canal novo entra com `"monitor": false`, discover.py não varre)
   Preparo: botão 1080p ou 720p, progresso real lido do log (fase/%/faltam), pendentes salvos em
   `work/.jobs.json` e retomados ao reiniciar a galeria (mata prepare.py órfão; yt-dlp continua o .part).
+  Gerar cortes pela galeria: job `shorts` roda `claude -p "/shorts <url>"` (stream-json, `--permission-mode
+  dontAsk`, só Read/Write/Edit/Glob/Grep/Skill + Bash do `.venv/Scripts/python.exe`); log humanizado,
+  relatório em `work/<id>/shorts_report.md`. "Preparar e cortar" encadeia prepare → shorts. Campo de link
+  na tela inicial aceita qualquer URL do YouTube. Fila `gpu` = shorts + render (um por vez).
+  Ajustar trechos (tecla E): começo/fim palavra a palavra, ouve no source.mp4 (`/source/<id>`), grava
+  clips.json (backup `.bak`) e roda `render.py --only N`; corte volta a "revisar". Título/descrição/hashtags
+  editáveis na ficha → `POST /api/meta` (clips.json). Jobs shorts/render escrevem log em arquivo e são
+  re-acompanhados após reinício. Avisos: toast + notificação do navegador + contador no título da aba.
+  Auto-reinício: watcher de gallery.py/common.py; com código novo e nenhuma tarefa rodando, testa
+  `--selftest` e reinicia sozinho (log em `work/.gallery.log`; `--no-reload` desliga); UI mostra banner.
 - `pipeline/discover.py` (config `discover.json`) → `work/discover/<data>.md|json`: ranking de
   vídeos-fonte em alta (heat = views/dia, outlier vs mediana do canal). Skill `/trends` interpreta.
 

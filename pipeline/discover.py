@@ -204,7 +204,13 @@ def main() -> None:
     queries = (a.query or []) + ([] if a.query else cfg.get("queries", []))
     all_channels = cfg.get("channels", [])
     # "monitor": false = canal só com permissão anotada (pela galeria), sem varrer uploads
-    channels = [] if a.no_channels else [c for c in all_channels if c.get("monitor", True) and c.get("url")]
+    channels = [] if a.no_channels else [c for c in all_channels
+                                         if c.get("monitor", True) and c.get("url") and not c.get("block")]
+    # lista de bloqueio (galeria → "Bloquear canal"): nunca entram no ranking
+    blocked = [c for c in all_channels if c.get("block")]
+    bl_names = {c.get("name", "").strip().lower() for c in blocked if c.get("name")}
+    bl_ids = {c.get("channel_id") for c in blocked if c.get("channel_id")}
+    bl_urls = {c.get("url") for c in blocked if c.get("url")}
     perm = {c.get("name", "").strip().lower(): c.get("permission", "?") for c in all_channels}
     t0 = time.time()
 
@@ -245,6 +251,8 @@ def main() -> None:
     recent = [v for v in vids
               if v["timestamp"] and now - v["timestamp"] <= days * 86400
               and v["live"] not in ("is_upcoming", "is_live") and v["duration"] >= min_dur]
+    recent = [v for v in recent if v["channel"].strip().lower() not in bl_names
+              and v.get("channel_id") not in bl_ids and v.get("channel_url") not in bl_urls]
     vids = [v for v in recent
             if (v["language"] or "pt").lower().startswith(langs)
             and v["views"] >= min_views and is_tech(v["_topic"])]

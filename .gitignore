@@ -7,3 +7,6 @@ __pycache__/
 
 # cookies do YouTube (sessão logada): nunca versionar
 cookies.txt
+
+# capturas do playwright (testes da galeria)
+.playwright-mcp/

@@ -140,9 +140,12 @@ def collect() -> list[dict]:
             if not f.exists():
                 continue
             c = clips.get(cid, {})
+            rj = JOBS.get(f"render:{vid}:{int(cid)}")
             items.append({
                 "id": int(cid), "file": f.name,
-                "url": f"/video/{quote(vid)}/{quote(f.name)}",
+                "url": f"/video/{quote(vid)}/{quote(f.name)}?v={int(f.stat().st_mtime)}",
+                "render": rj.summary() if rj and rj.status in ("queued", "running", "error") else None,
+                "segments": c.get("segments") or ([[c["start"], c["end"]]] if "start" in c else []),
                 "bytes": f.stat().st_size,
                 "duration": r.get("duration"), "title": c.get("title", f.stem),
                 "description": c.get("description", ""), "hashtags": c.get("hashtags", []),
@@ -161,7 +164,7 @@ def collect() -> list[dict]:
             "work_bytes": _size(work) if work.is_dir() else 0,
             "clips": items,
         })
-        missing = [str(i["id"]) for i in items if not i["thumbs"]]
+        missing = [str(i["id"]) for i in items if not i["thumbs"] and not i["render"]]
         auto_thumbs(vid, out_dir, missing)
         j = JOBS.get(f"thumbs:{vid}")
         sources[-1]["thumbs_busy"] = bool((j and j.status in ("queued", "running")) or _thumbs_locked(out_dir))
@@ -217,6 +220,63 @@ def delete(source, clip=None) -> dict:
     return {"ok": True, "item": item.name}
 
 
+SRC_RE = __import__("re").compile(r"^[A-Za-z0-9_-]{4,40}$")
+
+
+def delete_video(vid) -> dict:
+    """Everything of one source video goes to the trash together: cuts, covers, clips.md
+    (output/<id>) and the download, transcript/captions, signals, clips.json (work/<id>)."""
+    vid = str(vid)
+    if not SRC_RE.match(vid):
+        raise ApiError(f"vídeo inválido: {vid}")
+    out_dir, work_dir = OUTPUT / vid, WORK / vid
+    keys = [k for k in JOBS if k.split(":")[1:2] == [vid]]  # prepare/shorts/thumbs/render deste vídeo
+    if not out_dir.is_dir() and not work_dir.is_dir():
+        # só existe a tarefa (preparo cancelado/falho antes de criar a pasta): excluir = esquecer
+        if not keys:
+            raise ApiError("esse vídeo não existe mais")
+        for k in keys:
+            j = JOBS.pop(k)
+            if j.status in ("queued", "running", "waiting"):
+                j.cancel()
+        save_jobs()
+        return {"ok": True, "item": None, "bytes": 0}
+    for key in keys:  # files in use by a running job can't move
+        j = JOBS.get(key)
+        if j and j.status in ("queued", "running", "waiting"):
+            j.cancel()
+            if j.proc:
+                try:
+                    j.proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    pass
+    save_jobs()
+    info = _load(work_dir / "info.json", {})
+    stamp = int(time.time() * 1000)
+    TRASH.mkdir(exist_ok=True)
+    item = TRASH / f"{stamp}_{vid}_video"
+    item.mkdir()
+    meta = {"kind": "video", "source": vid, "title": info.get("title") or vid,
+            "clips": len(_load(out_dir / "results.json", {})), "deleted_at": stamp,
+            "has_output": out_dir.is_dir(), "has_work": work_dir.is_dir()}
+    _save(item / "meta.json", meta)
+    try:
+        if out_dir.is_dir():
+            _move(out_dir, item / "output")
+        if work_dir.is_dir():
+            _move(work_dir, item / "work")
+        for key in keys:  # a tarefa antiga manteria o card em "Seus vídeos"
+            JOBS.pop(key, None)
+        save_jobs()
+    except ApiError:
+        # roll back what already moved, so nothing ends up half-deleted
+        if (item / "output").exists() and not out_dir.exists():
+            _move(item / "output", out_dir)
+        shutil.rmtree(item, ignore_errors=True)
+        raise
+    return {"ok": True, "item": item.name, "bytes": _size(item)}
+
+
 def restore(item_id) -> dict:
     item = _trash_item(item_id)
     meta = _load(item / "meta.json", {})
@@ -224,7 +284,17 @@ def restore(item_id) -> dict:
     target = (OUTPUT / src).resolve()
     if target.parent != OUTPUT.resolve() or not src or src.startswith("."):
         raise ApiError("item da lixeira corrompido (meta.json)")
-    if meta.get("kind") == "source":
+    if meta.get("kind") == "video":
+        wtarget = WORK / src
+        if (item / "output").exists() and target.exists():
+            raise ApiError(f"output/{src} já existe (foi renderizado de novo); apague essa versão antes")
+        if (item / "work").exists() and wtarget.exists():
+            raise ApiError(f"work/{src} já existe (foi baixado de novo); apague essa versão antes")
+        if (item / "output").exists():
+            _move(item / "output", target)
+        if (item / "work").exists():
+            _move(item / "work", wtarget)
+    elif meta.get("kind") == "source":
         if target.exists():
             raise ApiError(f"output/{src} já existe (foi renderizado de novo); apague essa versão antes")
         _move(item / "output", target)
@@ -309,13 +379,19 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 class Job:
-    def __init__(self, key: str, kind: str, cmd: list[str], title: str = ""):
+    def __init__(self, key: str, kind: str, cmd: list[str], title: str = "", *,
+                 logfile: Path | None = None, parse=None, on_done=None, meta: dict | None = None):
         self.key, self.kind, self.cmd, self.title = key, kind, cmd, title
+        self.group = GROUPS.get(kind, kind)
+        self.logfile, self.parse, self.on_done = logfile, parse, on_done
+        self.meta = meta or {}
         self.lines: deque[str] = deque(maxlen=400)
         self.status = "queued"
         self.started = self.ended = None
         self.rc = None
         self.proc: subprocess.Popen | None = None
+        self.pid: int | None = None
+        self.result_ok: bool | None = None  # set by a parser that sees an explicit final verdict
         self.attempt = 0
         self.bot = False
         self.retry_at: float | None = None
@@ -324,17 +400,49 @@ class Job:
 
     def start(self) -> None:
         self.attempt += 1
-        self.bot, self.retry_at, self.rc, self.ended = False, None, None, None
+        self.bot, self.retry_at, self.rc, self.ended, self.result_ok = False, None, None, None, None
         self.cookies_mtime = _cookies_mtime()
         if self.attempt > 1:
             self.lines.append(f"— nova tentativa ({self.attempt}/{MAX_TRIES}) —")
         env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
-        self.proc = subprocess.Popen(self.cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE,
-                                     stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                     creationflags=NO_WINDOW)
+        if self.logfile:  # output goes to a file: the process survives a gallery restart and can be re-attached
+            self.logfile.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.logfile, "wb") as fh:
+                self.proc = subprocess.Popen(self.cmd, cwd=ROOT, env=env, stdout=fh,
+                                             stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                             creationflags=NO_WINDOW)
+            target = self._tail
+        else:
+            self.proc = subprocess.Popen(self.cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE,
+                                         stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                         creationflags=NO_WINDOW)
+            target = self._read
+        self.pid = self.proc.pid
         self.status, self.started = "running", time.time()
-        threading.Thread(target=self._read, daemon=True).start()
+        threading.Thread(target=target, daemon=True).start()
         save_jobs()
+
+    def attach(self, pid: int) -> None:
+        """Follow a process started by a previous gallery (its output is in self.logfile)."""
+        self.pid, self.status, self.started = pid, "running", time.time()
+        threading.Thread(target=self._tail, daemon=True).start()
+
+    def _emit(self, raw: bytes) -> None:
+        line = raw.decode("utf-8", "replace")
+        if not line.strip():
+            return
+        if self.parse:
+            try:
+                self.lines.extend(self.parse(self, line))
+            except Exception as e:  # a parser bug must not kill the job watcher
+                self.lines.append(f"(linha ilegível: {e})")
+        else:
+            self.lines.append(line)
+
+    def alive(self) -> bool:
+        if self.proc:
+            return self.proc.poll() is None
+        return _pid_alive(self.pid)
 
     def _read(self) -> None:
         buf = b""
@@ -342,11 +450,38 @@ class Job:
             buf += chunk
             *parts, buf = re.split(rb"[\r\n]+", buf)
             for line in parts:
-                if line.strip():
-                    self.lines.append(line.decode("utf-8", "replace"))
-        if buf.strip():
-            self.lines.append(buf.decode("utf-8", "replace"))
-        self.rc = self.proc.wait()
+                self._emit(line)
+        self._emit(buf)
+        self._finish(self.proc.wait())
+
+    def _tail(self) -> None:
+        buf = b""
+        try:
+            fh = open(self.logfile, "rb")
+        except OSError:
+            fh = None
+        while True:
+            chunk = fh.read(65536) if fh else b""
+            if chunk:
+                buf += chunk
+                *parts, buf = re.split(rb"[\r\n]+", buf)
+                for line in parts:
+                    self._emit(line)
+                continue
+            if not self.alive():
+                rest = fh.read() if fh else b""
+                for line in re.split(rb"[\r\n]+", buf + rest):
+                    self._emit(line)
+                break
+            time.sleep(0.5)
+        if fh:
+            fh.close()
+        self._finish(self.proc.wait() if self.proc else (0 if self.result_ok else 1))
+
+    def _finish(self, rc: int) -> None:
+        if self.result_ok is False and rc == 0:
+            rc = 1
+        self.rc = rc
         self.ended = time.time()
         recent = list(self.lines)[-40:]
         self.bot = self.rc != 0 and any(BOT_MARK in l or "pediu login" in l for l in recent)
@@ -356,6 +491,11 @@ class Job:
                 LAST_BOT.update(time=self.ended, cookies_mtime=_cookies_mtime())
                 if self.kind == "prepare" and self.attempt < MAX_TRIES:
                     self.wait(RETRY_DELAYS[self.attempt - 1])
+            if self.on_done and self.status in ("ok", "error"):
+                try:
+                    self.on_done(self)
+                except Exception as e:
+                    self.lines.append(f"(erro ao finalizar: {e})")
         save_jobs()
         _next_prepare()
 
@@ -386,20 +526,25 @@ class Job:
             self.status, self.ended = "cancelled", time.time()
             save_jobs()
             return
-        if self.proc and self.proc.poll() is None:
+        if self.pid and self.alive():
             self.status = "cancelled"
-            if os.name == "nt":  # kill the whole tree (yt-dlp, ffmpeg)
-                subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.proc.pid)],
+            if os.name == "nt":  # kill the whole tree (yt-dlp, ffmpeg, claude → python)
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(self.pid)],
                                capture_output=True, creationflags=NO_WINDOW)
-            else:
+            elif self.proc:
                 self.proc.kill()
+            else:
+                os.kill(int(self.pid), 9)
 
     def summary(self, tail: int = 1) -> dict:
+        prog = None
+        if self.status == "running":
+            prog = PROGRESS.get(self.kind, lambda _l: None)(self.lines)
         return {"key": self.key, "kind": self.kind, "title": self.title, "status": self.status,
                 "started": self.started, "ended": self.ended, "rc": self.rc,
                 "lines": list(self.lines)[-tail:], "bot": self.bot,
                 "attempt": self.attempt, "max_tries": MAX_TRIES, "retry_at": self.retry_at,
-                "progress": prepare_progress(self.lines) if self.kind == "prepare" and self.status == "running" else None}
+                "vid": self.meta.get("vid"), "clip": self.meta.get("clip"), "progress": prog}
 
 
 DL_RE = re.compile(r"\[download\] (?P<name>[^:]+): +(?P<pct>\d+)% de (?P<size>[^·]+)·[^·]+·\s*(?:faltam|ETA) (?P<left>\S+)")
@@ -453,6 +598,42 @@ def prepare_progress(lines) -> dict | None:
     return None
 
 
+KEEP_RE = re.compile(r"^\s*(\d+)/(\d+)\s*$")  # render.py: "  12/40" per rendered stretch
+
+
+def render_progress(lines) -> dict | None:
+    for line in reversed(lines):
+        if (m := KEEP_RE.match(line)):
+            a, b = int(m[1]), int(m[2]) or 1
+            return {"label": "Renderizando", "pct": min(100, a * 100 // b), "overall": min(95, a * 90 // b)}
+        if "[capas]" in line or "[capa " in line:
+            return {"label": "Escolhendo capas", "pct": None, "overall": 96}
+        if "analisando rostos" in line:
+            return {"label": "Analisando rostos", "pct": None, "overall": 3}
+    return {"label": "Começando", "pct": None, "overall": 1}
+
+
+# etapas do /shorts, na ordem; a primeira linha do log que bate com cada uma avança a etapa
+SHORTS_STEPS = (("Baixando", "preparar"), ("Lendo", "ler"), ("Escrevendo clips.json", "escolher"),
+                ("Renderizando", "renderizar"), ("Conferindo", "conferir"))
+
+
+def shorts_progress(lines) -> dict | None:
+    stage = 0
+    label = ""
+    for line in lines:
+        for i, (mark, _n) in enumerate(SHORTS_STEPS):
+            if line.startswith(mark) or (mark == "Escrevendo clips.json" and "clips.json" in line and line.startswith(("Escrevendo", "Ajustando"))):
+                stage = max(stage, i)
+        if not line.startswith(("»", "—")):
+            label = line
+    return {"label": label or "Começando", "stage": stage, "steps": [n for _m, n in SHORTS_STEPS]}
+
+
+PROGRESS = {"prepare": prepare_progress, "render": render_progress, "shorts": shorts_progress}
+GROUPS = {"shorts": "gpu", "render": "gpu"}  # mesma fila: os dois usam a GPU (rostos + NVENC)
+
+
 JOBS: dict[str, Job] = {}
 JOBS_LOCK = threading.Lock()
 MAX_TRIES = 3
@@ -478,6 +659,20 @@ def _pid_is_python(pid) -> bool:
     return "python" in out.lower()
 
 
+def _pid_alive(pid) -> bool:
+    if not pid:
+        return False
+    if os.name != "nt":
+        try:
+            os.kill(int(pid), 0)
+            return True
+        except OSError:
+            return False
+    out = subprocess.run(["tasklist", "/FI", f"PID eq {int(pid)}", "/FO", "CSV", "/NH"],
+                         capture_output=True, text=True, creationflags=NO_WINDOW).stdout
+    return f'"{int(pid)}"' in out
+
+
 def _jobs_owner() -> int | None:
     """PID of the gallery that owns work/.jobs.json, if that gallery is still alive."""
     d = _load(JOBS_FILE, None)
@@ -495,9 +690,11 @@ def _owns_jobs() -> bool:
 def save_jobs() -> None:
     if not _owns_jobs():
         return
-    pend = [{"key": j.key, "cmd": j.cmd, "title": j.title, "status": j.status, "attempt": j.attempt,
-             "retry_at": j.retry_at, "pid": j.proc.pid if j.proc and j.status == "running" else None}
-            for j in list(JOBS.values()) if j.kind == "prepare" and j.status in ("queued", "running", "waiting")]
+    pend = [{"key": j.key, "kind": j.kind, "cmd": j.cmd, "title": j.title, "status": j.status,
+             "attempt": j.attempt, "retry_at": j.retry_at, "meta": j.meta,
+             "logfile": str(j.logfile) if j.logfile else None,
+             "pid": j.pid if j.status == "running" else None}
+            for j in list(JOBS.values()) if j.kind in PERSIST and j.status in ("queued", "running", "waiting")]
     try:
         WORK.mkdir(exist_ok=True)
         if pend:
@@ -523,10 +720,15 @@ def restore_jobs() -> int:
     data = _load(JOBS_FILE, [])
     saved = data.get("jobs", []) if isinstance(data, dict) else data  # old format: plain list
     for d in saved:
-        if not str(d.get("key", "")).startswith("prepare:") or not d.get("cmd"):
+        kind = d.get("kind") or str(d.get("key", "")).split(":")[0]
+        if kind not in PERSIST or not d.get("cmd"):
+            continue
+        if kind != "prepare":
+            _restore_other(kind, d)
             continue
         _kill_orphan(d.get("pid"))
-        j = Job(d["key"], "prepare", d["cmd"], d.get("title", ""))
+        j = Job(d["key"], "prepare", d["cmd"], d.get("title", ""), meta=d.get("meta"),
+                on_done=_after_prepare)
         j.attempt = max(0, int(d.get("attempt") or 1) - 1)  # start() counts the same attempt again
         j.lines.append("— retomado depois de reiniciar a galeria (continua de onde parou) —")
         JOBS[j.key] = j
@@ -536,6 +738,31 @@ def restore_jobs() -> int:
     _next_prepare()
     save_jobs()
     return len(saved)
+
+
+PERSIST = ("prepare", "shorts", "render")
+
+
+def _restore_other(kind: str, d: dict) -> None:
+    """/shorts and render jobs write to a log file: if the process is still alive, follow it
+    again; if it died with the old gallery, a render just runs again, a /shorts is marked
+    interrupted (re-running it costs a whole Claude session: the user decides)."""
+    meta = d.get("meta") or {}
+    vid = meta.get("vid")
+    if not vid or not SRC_RE.match(str(vid)):
+        return
+    j = shorts_job(vid) if kind == "shorts" else render_job(vid, int(meta.get("clip") or 0))
+    j.cmd, j.title = d["cmd"], d.get("title") or j.title
+    JOBS[j.key] = j
+    if d.get("status") == "running":
+        if d.get("pid") and _pid_alive(d["pid"]) and j.logfile and j.logfile.exists():
+            j.lines.append("— acompanhando de novo depois de reiniciar a galeria —")
+            j.attach(int(d["pid"]))
+        elif kind == "render":
+            j.lines.append("— a galeria reiniciou no meio: renderizando de novo —")
+        else:
+            j.status, j.ended, j.rc = "error", time.time(), -1
+            j.lines.append("Interrompido: a galeria fechou no meio da geração. Clique em Gerar cortes de novo.")
 
 
 def _cookies_mtime() -> float:
@@ -562,15 +789,15 @@ def health() -> dict:
     return {"cookies": st}
 
 
-SERIAL = ("prepare", "thumbs")  # uma tarefa de cada tipo por vez (GPU / CPU pesada)
+SERIAL = ("prepare", "thumbs", "gpu")  # uma tarefa de cada fila por vez (GPU / CPU pesada)
 
 
 def _next_prepare() -> None:
     with JOBS_LOCK:
-        for kind in SERIAL:
-            if any(j.kind == kind and j.status == "running" for j in JOBS.values()):
+        for group in SERIAL:
+            if any(j.group == group and j.status == "running" for j in JOBS.values()):
                 continue
-            nxt = next((j for j in JOBS.values() if j.kind == kind and j.status == "queued"), None)
+            nxt = next((j for j in JOBS.values() if j.group == group and j.status == "queued"), None)
             if nxt:
                 nxt.start()
 
@@ -581,10 +808,10 @@ def _add_job(job: Job) -> dict:
         if old and old.status in ("queued", "running", "waiting"):
             raise ApiError("isso já está na fila")
         JOBS[job.key] = job
-        if job.kind not in SERIAL:
+        if job.group not in SERIAL:
             job.start()
     save_jobs()
-    if job.kind in SERIAL:
+    if job.group in SERIAL:
         _next_prepare()
     return {"ok": True, "job": job.summary()}
 
@@ -665,14 +892,275 @@ def discover_run(days=None) -> dict:
     return _add_job(Job("discover", "discover", cmd, "Buscar vídeos em alta"))
 
 
-def prepare_run(vid, title="", max_height=None) -> dict:
-    vid = str(vid)
-    if not VID_RE.match(vid):
-        raise ApiError(f"id de vídeo inválido: {vid}")
+URL_ID_RE = re.compile(r"(?:[?&]v=|youtu\.be/|/shorts/|/live/|/embed/|/v/)([A-Za-z0-9_-]{11})")
+
+
+def parse_vid(s) -> str:
+    """Video id from a pasted YouTube link (watch, youtu.be, shorts, live, embed) or a bare id."""
+    s = str(s or "").strip()
+    if VID_RE.match(s):
+        return s
+    m = URL_ID_RE.search(s)
+    if not m:
+        raise ApiError("não reconheci um link do YouTube (ex.: https://www.youtube.com/watch?v=…)")
+    return m[1]
+
+
+def _after_prepare(job: Job) -> None:
+    """Prepare with "e gerar cortes": hand the video straight to /shorts."""
+    if job.status == "ok" and job.meta.get("then_shorts"):
+        vid = job.meta.get("vid") or job.key.split(":", 1)[1]
+        try:
+            shorts_run(vid)
+            job.lines.append("Pronto. Gerando os cortes com o Claude…")
+        except ApiError as e:
+            job.lines.append(f"Não deu para gerar os cortes: {e}")
+
+
+def prepare_run(vid=None, title="", max_height=None, url=None, then_shorts=False) -> dict:
+    vid = parse_vid(url if url else vid)
+    if (WORK / vid / "words.json").exists():  # already prepared: nothing to download
+        if then_shorts:
+            return shorts_run(vid)
+        raise ApiError("esse vídeo já está baixado e transcrito")
     cmd = [PY, str(PIPE / "prepare.py"), f"https://www.youtube.com/watch?v={vid}"]
     if max_height:
         cmd += ["--max-height", str(int(max_height))]
-    return _add_job(Job(f"prepare:{vid}", "prepare", cmd, str(title)[:120]))
+    return _add_job(Job(f"prepare:{vid}", "prepare", cmd, str(title or "")[:120] or vid,
+                        meta={"vid": vid, "then_shorts": bool(then_shorts)}, on_done=_after_prepare))
+
+
+# ---------- gerar cortes: Claude Code em modo headless roda a skill /shorts ----------
+
+SHORTS_TOOLS = ",".join([
+    "Read", "Write", "Edit", "Glob", "Grep", "Skill", "TodoWrite",
+    "Bash(.venv/Scripts/python.exe:*)", "Bash(.venv/Scripts/python.exe *)",
+    "Bash(./.venv/Scripts/python.exe *)", "Bash(.venv\\Scripts\\python.exe *)",
+])
+SHORTS_NOTE = (
+    "Você está rodando sem usuário, chamado pela galeria (mesa de corte). Não faça perguntas: "
+    "decida sozinho e vá até o fim do fluxo da skill /shorts (preparar se faltar, ler, escolher, "
+    "escrever work/<id>/clips.json, renderizar, controle de qualidade). Chame o Python sempre pela "
+    "ferramenta Bash exatamente como `.venv/Scripts/python.exe pipeline/<script>.py ...`, a partir "
+    "da raiz, sem cd, sem pipes e sem redirecionamentos (outros comandos são negados). Não abra a "
+    "galeria e não mexa em output/<id>/status.json. No fim, responda só com o resumo do passo 8 "
+    "em PT-BR normal (frases completas)."
+)
+
+
+def _short_cmd(cmd: str) -> str:
+    for mark, label in (("prepare.py", "Baixando e transcrevendo"), ("render.py", "Renderizando cortes"),
+                        ("frames.py", "Conferindo quadros"), ("thumbs.py", "Escolhendo capas")):
+        if mark in cmd:
+            m = re.search(r"--only\s+([\d,]+)", cmd)
+            return label + (f" ({m[1]})" if m and mark == "render.py" else "")
+    return "Comando: " + cmd.strip().splitlines()[0][:110]
+
+
+def _tool_line(name: str, inp: dict) -> list[str]:
+    fname = Path(str(inp.get("file_path") or inp.get("path") or "")).name
+    if name in ("Bash", "PowerShell"):
+        return [_short_cmd(str(inp.get("command", "")))]
+    if name == "Read":
+        return [f"Lendo {fname}"]
+    if name == "Write":
+        return [f"Escrevendo {fname}"]
+    if name == "Edit":
+        return [f"Ajustando {fname}"]
+    if name == "Skill":
+        return [f"Abrindo a skill /{inp.get('skill', '')}"]
+    if name in ("TodoWrite",):
+        return []
+    return [f"{name}"]
+
+
+def shorts_parse(job: Job, line: str) -> list[str]:
+    """claude --output-format stream-json → readable log lines."""
+    try:
+        ev = json.loads(line)
+    except ValueError:
+        return [line]
+    t, out = ev.get("type"), []
+    if t == "system" and ev.get("subtype") == "init":
+        out.append(f"Claude iniciado ({ev.get('model', '')})")
+    elif t == "assistant":
+        for b in (ev.get("message") or {}).get("content") or []:
+            if b.get("type") == "text" and str(b.get("text", "")).strip():
+                out.append("» " + str(b["text"]).strip().splitlines()[0][:220])
+            elif b.get("type") == "tool_use":
+                out += _tool_line(str(b.get("name")), b.get("input") or {})
+    elif t == "user":
+        for b in (ev.get("message") or {}).get("content") or []:
+            if isinstance(b, dict) and b.get("type") == "tool_result" and b.get("is_error"):
+                txt = b.get("content")
+                txt = txt if isinstance(txt, str) else json.dumps(txt, ensure_ascii=False)
+                out.append("  ! " + txt.strip().splitlines()[0][:200] if txt.strip() else "  ! erro")
+    elif t == "result":
+        job.result_ok = ev.get("subtype") == "success" and not ev.get("is_error")
+        report = str(ev.get("result") or "").strip()
+        cost = ev.get("total_cost_usd")
+        out.append("— resumo do Claude —" + (f" (custo estimado US$ {cost:.2f})" if cost else ""))
+        out += report.splitlines() or ["(sem resumo)"]
+        vid = job.meta.get("vid")
+        if vid and report:
+            try:
+                (WORK / vid / "shorts_report.md").write_text(report + "\n", encoding="utf-8")
+            except OSError:
+                pass
+    return out
+
+
+def shorts_job(vid: str) -> Job:
+    claude = shutil.which("claude") or shutil.which("claude.exe") or "claude"
+    cmd = [claude, "-p", f"/shorts https://www.youtube.com/watch?v={vid}",
+           "--output-format", "stream-json", "--verbose",
+           "--permission-mode", "dontAsk", "--allowedTools", SHORTS_TOOLS,
+           "--append-system-prompt", SHORTS_NOTE]
+    title = _load(WORK / vid / "info.json", {}).get("title") or vid
+    return Job(f"shorts:{vid}", "shorts", cmd, f"Gerando cortes: {title}"[:120],
+               logfile=WORK / vid / "shorts.jsonl", parse=shorts_parse, meta={"vid": vid})
+
+
+def shorts_run(vid) -> dict:
+    vid = parse_vid(vid)
+    if not (shutil.which("claude") or shutil.which("claude.exe")):
+        raise ApiError("não achei o Claude Code (comando claude) no PATH desta máquina")
+    if _load(OUTPUT / vid / "results.json", {}):
+        raise ApiError("esse vídeo já tem cortes; abra a mesa de corte para ajustar")
+    return _add_job(shorts_job(vid))
+
+
+# ---------- ajustar corte: editar clips.json e renderizar só esse corte ----------
+
+CLIPS_LOCK = threading.Lock()
+
+
+def _clips_file(vid: str) -> Path:
+    if not SRC_RE.match(str(vid)):
+        raise ApiError(f"vídeo inválido: {vid}")
+    p = WORK / str(vid) / "clips.json"
+    if not p.exists():
+        raise ApiError("este vídeo não tem work/<id>/clips.json (foi apagado?)")
+    return p
+
+
+def _clip_entry(data: dict, clip) -> dict:
+    cid = int(clip)
+    for c in data.get("clips", []):
+        if int(c.get("id", -1)) == cid:
+            return c
+    raise ApiError(f"corte {cid} não está no clips.json")
+
+
+def _save_clips(p: Path, data: dict) -> None:
+    """Pretty JSON with number lists on one line (segments stay readable), backup first."""
+    txt = json.dumps(data, ensure_ascii=False, indent=2)
+    txt = re.sub(r"\[\s+(-?[\d.]+),\s+(-?[\d.]+)\s+\]", r"[\1, \2]", txt)
+    json.loads(txt)
+    shutil.copy2(p, p.with_suffix(".json.bak"))
+    tmp = p.with_suffix(".json.tmp")
+    tmp.write_text(txt + "\n", encoding="utf-8")
+    os.replace(tmp, p)
+
+
+def set_meta(source, clip, title=None, description=None, hashtags=None) -> dict:
+    with CLIPS_LOCK:
+        p = _clips_file(source)
+        data = _load(p, None)
+        if not isinstance(data, dict):
+            raise ApiError("clips.json ilegível")
+        c = _clip_entry(data, clip)
+        if title is not None:
+            t = " ".join(str(title).split())
+            if not t:
+                raise ApiError("o título não pode ficar vazio")
+            c["title"] = t[:200]
+        if description is not None:
+            c["description"] = str(description).strip()
+        if hashtags is not None:
+            tags = hashtags if isinstance(hashtags, list) else re.split(r"[\s,]+", str(hashtags))
+            c["hashtags"] = [("#" + t.lstrip("#")) for t in (str(x).strip() for x in tags) if t.strip("#")]
+        _save_clips(p, data)
+    return {"ok": True, "title": c.get("title"), "description": c.get("description", ""),
+            "hashtags": c.get("hashtags", [])}
+
+
+def trim_info(source, clip) -> dict:
+    vid = str(source)
+    c = _clip_entry(_load(_clips_file(vid), {}), clip)
+    segs = c.get("segments") or [[c.get("start"), c.get("end")]]
+    words = _load(WORK / vid / "words.json", {}).get("words", [])
+    if not words:
+        raise ApiError("falta work/<id>/words.json (transcrição)")
+    keep, seen = [], set()
+    for a, b in segs:  # palavras em volta de cada trecho: dá para estender até 30 s para cada lado
+        for i, w in enumerate(words):
+            if a - 30 <= w["s"] <= b + 30 and i not in seen:
+                seen.add(i)
+                keep.append({"i": i, "w": w["w"], "s": w["s"], "e": w["e"]})
+    keep.sort(key=lambda w: w["i"])
+    src = WORK / vid / "source.mp4"
+    return {"segments": segs, "words": keep, "source_url": f"/source/{quote(vid)}" if src.exists() else None,
+            "backup": (WORK / vid / "clips.json.bak").exists(), "title": c.get("title", "")}
+
+
+def _after_render(job: Job) -> None:
+    """New render may have a new file name (title changed): drop the superseded mp4 of this clip."""
+    vid, cid = job.meta["vid"], int(job.meta["clip"])
+    if job.status != "ok":
+        return
+    out_dir = OUTPUT / vid
+    cur = Path(_load(out_dir / "results.json", {}).get(str(cid), {}).get("file", "")).name
+    for f in out_dir.glob(f"{cid:02d}_*.mp4"):
+        if cur and f.name != cur:
+            try:
+                f.unlink()
+            except OSError:
+                pass
+
+
+def render_job(vid: str, cid: int) -> Job:
+    cmd = [PY, str(PIPE / "render.py"), str(WORK / vid), "--only", str(int(cid))]
+    return Job(f"render:{vid}:{int(cid)}", "render", cmd, f"Renderizando o corte {int(cid):02d}",
+               logfile=WORK / vid / "tmp" / f"render_{int(cid):02d}.log",
+               on_done=_after_render, meta={"vid": vid, "clip": int(cid)})
+
+
+def trim_save(source, clip, segments) -> dict:
+    vid, cid = str(source), int(clip)
+    out_dir = _source_dir(vid)
+    if not isinstance(segments, list) or not segments:
+        raise ApiError("nenhum trecho")
+    segs = []
+    for s in segments:
+        a, b = round(float(s[0]), 3), round(float(s[1]), 3)
+        if b - a < 0.3:
+            raise ApiError("trecho curto demais (menos de 0,3 s)")
+        segs.append([a, b])
+    order = sorted(segs)  # a ordem pode ser fora da cronologia (cold open), mas sem sobreposição
+    for (a1, b1), (a2, b2) in zip(order, order[1:]):
+        if a2 < b1:
+            raise ApiError("os trechos se sobrepõem")
+    j = JOBS.get(f"render:{vid}:{cid}")
+    if j and j.status in ("queued", "running"):
+        raise ApiError("esse corte já está renderizando")
+    with CLIPS_LOCK:
+        p = _clips_file(vid)
+        data = _load(p, None)
+        c = _clip_entry(data, cid)
+        c["segments"] = segs
+        c.pop("start", None)
+        c.pop("end", None)
+        _save_clips(p, data)
+    status = load_status(out_dir)  # conteúdo mudou: volta para revisão
+    status[str(cid)] = "revisar"
+    save_status(out_dir, status)
+    return _add_job(render_job(vid, cid))
+
+
+def rerender(source, clip) -> dict:
+    _source_dir(source)
+    return _add_job(render_job(str(source), int(clip)))
 
 
 # ---------- descobrir ----------
@@ -698,6 +1186,8 @@ def discover_data(run=None) -> dict:
     items = _load(DISCOVER_DIR / f"{stamp}.json", []) if stamp else []
     hidden = set(_load(HIDDEN, []))
     perm = {c.get("name", "").strip().lower(): c.get("permission", "?") for c in _channels_cfg().get("channels", [])}
+    blocked = blocked_channels()
+    items = [v for v in items if not _is_blocked(v, blocked)]
     for v in items:
         vid = v.get("id", "")
         wd, od = WORK / vid, OUTPUT / vid
@@ -707,30 +1197,47 @@ def discover_data(run=None) -> dict:
         v["prepared"] = (wd / "words.json").exists()
         v["started"] = wd.is_dir() and not v["prepared"]
         v["cuts"] = len(_load(od / "results.json", {})) if od.is_dir() else 0
-        job = JOBS.get(f"prepare:{vid}")
+        job = _latest_job(vid)
         v["job"] = job.summary() if job else None
     _wake_on_new_cookies()
     d = JOBS.get("discover")
-    return {"health": health(), "prepared": prepared_sources(), "runs": runs, "stamp": stamp, "items": items, "job": d.summary(tail=1) if d else None,
+    return {"health": health(), "prepared": prepared_sources(), "blocked": [c.get("name") for c in blocked], "runs": runs, "stamp": stamp, "items": items, "job": d.summary(tail=1) if d else None,
             "days": _channels_cfg().get("days", 14)}
 
 
+def _latest_job(vid: str) -> Job | None:
+    """The job that tells this video's story right now: /shorts over prepare, live over finished."""
+    js = [j for j in (JOBS.get(f"shorts:{vid}"), JOBS.get(f"prepare:{vid}")) if j]
+    js.sort(key=lambda j: (j.status in ("queued", "running", "waiting"), j.started or j.ended or 0), reverse=True)
+    return js[0] if js else None
+
+
 def prepared_sources() -> list[dict]:
-    """Downloaded + transcribed (work/<id>/words.json) but no rendered cut yet: ready for /shorts."""
+    """Videos without rendered cuts that are prepared (work/<id>/words.json, ready for /shorts)
+    or have a prepare / /shorts job: pasted links and running generations show up here too."""
     out = []
     if not WORK.is_dir():
         return out
-    for wd in WORK.iterdir():
-        if not wd.is_dir() or wd.name.startswith(".") or wd.name == "discover":
-            continue
+    ids = {wd.name for wd in WORK.iterdir() if wd.is_dir() and not wd.name.startswith(".") and wd.name != "discover"}
+    ids |= {j.meta.get("vid") for j in JOBS.values() if j.kind in ("prepare", "shorts") and j.meta.get("vid")}
+    for vid in ids:
+        wd = WORK / vid
         words = wd / "words.json"
-        if not words.exists() or _load(OUTPUT / wd.name / "results.json", {}):
+        job = _latest_job(vid)
+        if _load(OUTPUT / vid / "results.json", {}):
+            if not (job and job.kind == "shorts" and job.status in ("queued", "running")):
+                continue
+        if not words.exists() and not job:
             continue
         info = _load(wd / "info.json", {})
-        out.append({"id": wd.name, "title": info.get("title") or wd.name,
+        out.append({"id": vid, "title": info.get("title") or (job.title if job and job.kind == "prepare" else "") or vid,
                     "channel": (info.get("channel") or info.get("uploader") or "").strip(),
-                    "duration": info.get("duration") or 0, "prepared_at": words.stat().st_mtime,
-                    "url": info.get("webpage_url") or f"https://www.youtube.com/watch?v={wd.name}"})
+                    "duration": info.get("duration") or 0, "prepared": words.exists(),
+                    "prepared_at": words.stat().st_mtime if words.exists() else (job.started or time.time()),
+                    "work_bytes": _size(wd) if wd.is_dir() else 0,
+                    "job": job.summary() if job else None,
+                    "report": (wd / "shorts_report.md").exists(),
+                    "url": info.get("webpage_url") or f"https://www.youtube.com/watch?v={vid}"})
     return sorted(out, key=lambda v: -v["prepared_at"])
 
 
@@ -739,6 +1246,48 @@ def discover_hide(vid, hidden=True) -> dict:
     h = set(_load(HIDDEN, []))
     (h.add if hidden else h.discard)(str(vid))
     _save(HIDDEN, sorted(h))
+    return {"ok": True}
+
+
+def _norm(name) -> str:
+    return str(name or "").strip().lower()
+
+
+def blocked_channels() -> list[dict]:
+    return [c for c in _channels_cfg().get("channels", []) if c.get("block")]
+
+
+def _is_blocked(v: dict, blocked: list[dict]) -> bool:
+    for c in blocked:
+        if (_norm(c.get("name")) and _norm(c.get("name")) == _norm(v.get("channel"))) \
+                or (c.get("channel_id") and c.get("channel_id") == v.get("channel_id")) \
+                or (c.get("url") and c.get("url") == v.get("channel_url")):
+            return True
+    return False
+
+
+def set_block(channel, blocked=True, url=None, channel_id=None) -> dict:
+    """Blacklist: the channel never shows up in Descobrir (and discover.py doesn't crawl it)."""
+    name = str(channel).strip()
+    if not name:
+        raise ApiError("canal sem nome")
+    cfg = _channels_cfg()
+    chans = cfg.setdefault("channels", [])
+    for c in chans:
+        if _norm(c.get("name")) == _norm(name):
+            break
+    else:
+        c = {"name": name, "url": url or "", "permission": "?", "monitor": False}
+        chans.append(c)
+    if blocked:
+        c["block"] = True
+        if channel_id:
+            c["channel_id"] = channel_id
+        if url and not c.get("url"):
+            c["url"] = url
+    else:
+        c.pop("block", None)
+    _save_cfg(cfg)
     return {"ok": True}
 
 
@@ -760,18 +1309,89 @@ def set_permission(channel, permission, url=None) -> dict:
     return {"ok": True}
 
 
+# ---------- atualização: reinicia sozinho quando o código muda, sem matar tarefa ----------
+
+BOOT = str(int(time.time() * 1000))
+CODE = (PIPE / "gallery.py", PIPE / "common.py")  # o que o processo da galeria importa
+LIFE = {"pending": None, "restart": False, "srv": None, "argv": []}
+
+
+def _code_mtime() -> float:
+    return max((p.stat().st_mtime for p in CODE if p.exists()), default=0.0)
+
+
+CODE_AT_BOOT = _code_mtime()
+
+
+def _busy_jobs() -> list[Job]:
+    """Running jobs a restart would break. /shorts and render write to a log file and the new
+    gallery re-attaches to them, so they don't hold the restart back."""
+    return [j for j in JOBS.values() if j.status == "running" and not j.logfile]
+
+
+def _code_ok() -> str | None:
+    """The new code must at least import, or the restart would take the gallery down."""
+    r = subprocess.run([PY, str(PIPE / "gallery.py"), "--selftest"], cwd=ROOT, capture_output=True,
+                       text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW, timeout=60)
+    return None if r.returncode == 0 else (r.stderr or r.stdout).strip().splitlines()[-1][:200]
+
+
+def _watch_code() -> None:
+    seen = CODE_AT_BOOT
+    while True:
+        time.sleep(2)
+        m = _code_mtime()
+        if m <= CODE_AT_BOOT:
+            continue
+        if m != seen:  # still being saved: wait for it to settle
+            seen = m
+            LIFE["pending"] = "código novo"
+            continue
+        err = _code_ok()
+        if err:
+            LIFE["pending"] = f"código novo com erro: {err}"
+            seen = m
+            while _code_mtime() == m:  # wait for the next save
+                time.sleep(2)
+            continue
+        busy = _busy_jobs()
+        if busy:
+            LIFE["pending"] = f"esperando {len(busy)} tarefa(s) terminar"
+            continue
+        LIFE["restart"] = True
+        save_jobs()
+        LIFE["srv"].shutdown()
+        return
+
+
+def version() -> dict:
+    ui = UI / "index.html"
+    busy = _busy_jobs()
+    return {"boot": BOOT, "ui": int(ui.stat().st_mtime) if ui.exists() else 0,
+            "pending": LIFE["pending"], "running": len(busy),
+            "jobs": [j.summary() for j in JOBS.values()
+                     if j.status in ("queued", "running", "waiting") or (j.ended and time.time() - j.ended < 120)]}
+
+
 POST_ROUTES = {
+    "/api/meta": lambda d: set_meta(d["source"], d["clip"], d.get("title"), d.get("description"), d.get("hashtags")),
+    "/api/trim": lambda d: trim_save(d["source"], d["clip"], d["segments"]),
+    "/api/rerender": lambda d: rerender(d["source"], d["clip"]),
+    "/api/shorts/run": lambda d: shorts_run(d["id"]),
     "/api/status": lambda d: set_status(d["source"], d["clip"], d["status"]),
     "/api/kind": lambda d: set_kind(d["source"], d["clip"], d["kind"]),
     "/api/delete": lambda d: delete(d["source"], d.get("clip")),
     "/api/restore": lambda d: restore(d["item"]),
     "/api/trash/empty": lambda d: trash_empty(),
     "/api/delete-work": lambda d: delete_work(d["source"]),
+    "/api/delete-video": lambda d: delete_video(d["source"]),
+    "/api/block": lambda d: set_block(d["channel"], d.get("blocked", True), d.get("url"), d.get("channel_id")),
     "/api/discover/run": lambda d: discover_run(d.get("days")),
     "/api/discover/hide": lambda d: discover_hide(d["id"], d.get("hidden", True)),
     "/api/permission": lambda d: set_permission(d["channel"], d["permission"], d.get("url")),
     "/api/thumbs": lambda d: thumbs_run(d["source"], d.get("clip")),
-    "/api/prepare": lambda d: prepare_run(d["id"], d.get("title", ""), d.get("max_height")),
+    "/api/prepare": lambda d: prepare_run(d.get("id"), d.get("title", ""), d.get("max_height"),
+                                          d.get("url"), d.get("then_shorts", False)),
     "/api/jobs/cancel": lambda d: job_cancel(d["key"]),
     "/api/jobs/retry": lambda d: job_retry(d["key"]),
 }
@@ -812,13 +1432,33 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": str(e)}, 404)
         if path == "/api/trash":
             return self._json(trash_list())
+        if path == "/api/version":
+            return self._json(version())
+        if path == "/api/trim":
+            q = parse_qs(urlparse(self.path).query)
+            try:
+                return self._json(trim_info((q.get("source") or [""])[0], (q.get("clip") or ["0"])[0]))
+            except (ApiError, ValueError) as e:
+                return self._json({"error": str(e)}, 400)
+        if path == "/api/report":
+            q = parse_qs(urlparse(self.path).query)
+            vid = (q.get("id") or [""])[0]
+            p = WORK / vid / "shorts_report.md"
+            if not SRC_RE.match(vid) or not p.exists():
+                return self._json({"error": "sem relatório"}, 404)
+            return self._json({"text": p.read_text(encoding="utf-8")})
         if path.startswith("/video/"):
-            return self._video(unquote(path[len("/video/"):]))
+            return self._video(OUTPUT, unquote(path[len("/video/"):]))
+        if path.startswith("/source/"):  # vídeo original, para ouvir as bordas ao ajustar um corte
+            vid = unquote(path[len("/source/"):])
+            if not SRC_RE.match(vid):
+                return self._send(404, b"not found", "text/plain")
+            return self._video(WORK, f"{vid}/source.mp4")
         self._send(404, b"not found", "text/plain")
 
-    def _video(self, rel: str):
-        f = (OUTPUT / rel).resolve()
-        if OUTPUT.resolve() not in f.parents or not f.is_file():
+    def _video(self, base: Path, rel: str):
+        f = (base / rel).resolve()
+        if base.resolve() not in f.parents or not f.is_file():
             return self._send(404, b"not found", "text/plain")
         size = f.stat().st_size
         start, end = 0, size - 1
@@ -868,18 +1508,40 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--no-open", action="store_true")
+    ap.add_argument("--no-reload", action="store_true", help="não reiniciar sozinho quando o código mudar")
+    ap.add_argument("--wait-pid", type=int, default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--selftest", action="store_true", help=argparse.SUPPRESS)
     a = ap.parse_args()
+    if a.selftest:  # usado antes de um reinício automático: o código novo pelo menos importa
+        return
+    if a.wait_pid:  # reinício automático: espera a galeria antiga soltar a porta e as tarefas
+        for _ in range(80):
+            if not _pid_alive(a.wait_pid):
+                break
+            time.sleep(0.25)
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), Handler)
+    LIFE["srv"] = srv
     if (n := restore_jobs()):
-        print(f"{n} preparo(s) pendente(s) retomado(s)", flush=True)
+        print(f"{n} tarefa(s) pendente(s) retomada(s)", flush=True)
     url = f"http://localhost:{a.port}"
     print(f"Galeria em {url}  (Ctrl+C para sair)", flush=True)
     if not a.no_open:
         threading.Timer(0.6, webbrowser.open, args=[url]).start()
+    if not a.no_reload:
+        threading.Thread(target=_watch_code, daemon=True).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
+    srv.server_close()
+    if LIFE["restart"]:
+        flags = (getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        log = open(WORK / ".gallery.log", "ab")
+        subprocess.Popen([PY, str(PIPE / "gallery.py"), "--no-open", "--port", str(a.port),
+                          "--wait-pid", str(os.getpid())], cwd=ROOT, stdin=subprocess.DEVNULL,
+                         stdout=log, stderr=subprocess.STDOUT, creationflags=flags, close_fds=True)
+        print("Código novo: reiniciando a galeria", flush=True)
+        os._exit(0)
 
 
 if __name__ == "__main__":
