@@ -576,6 +576,48 @@ def render_audio(src: Path, keeps: list[tuple[float, float]], out_wav: Path) -> 
                     "-ac", "2", "-c:a", "pcm_s16le", str(out_wav)], check=True)
 
 
+MUSIC_DIR = ROOT / "assets" / "music"
+
+
+def resolve_music(name: str | None) -> Path | None:
+    """clip["music"] → file in assets/music (exact name, or first file starting with it,
+    case/space-insensitive; a subfolder name picks its first track)."""
+    if not name:
+        return None
+    p = Path(name)
+    if p.is_file():
+        return p
+    key = name.lower().replace(" ", "_")
+    cands = sorted(MUSIC_DIR.rglob("*.*"))
+    for c in cands:
+        stem = c.stem.lower().replace(" ", "_")
+        if c.suffix.lower() in (".mp3", ".wav", ".m4a", ".ogg", ".flac") and (
+                stem == key or stem.startswith(key) or c.parent.name.lower() == key):
+            return c
+    print(f"  AVISO: música '{name}' não encontrada em {MUSIC_DIR}; seguindo sem música.")
+    return None
+
+
+def mix_music(voice_wav: Path, music: Path, out_wav: Path, duration: float,
+              music_lufs: float) -> None:
+    """Background bed under the voice: looped, loudness-normalised very low, ducked
+    further while someone speaks (sidechain), with fade in/out. Voice untouched."""
+    fo = min(2.5, duration / 4)
+    graph = (
+        f"[1:a]atrim=0:{duration:.3f},asetpts=PTS-STARTPTS,aresample=48000,"
+        f"aformat=channel_layouts=stereo,loudnorm=I={music_lufs}:TP=-6:LRA=7,"
+        f"afade=t=in:d=1.5,afade=t=out:st={duration - fo:.3f}:d={fo:.3f}[m];"
+        "[0:a]asplit=2[v][sc];"
+        # gentle duck while the voice is present, recover in pauses. Calibrated: bed at
+        # -24 LUFS ends ~-32 LUFS under speech (~18 dB below the -14 LUFS voice).
+        # threshold 0.02/ratio 6 crushed it to ~-45 LUFS (inaudible) — don't go back.
+        "[m][sc]sidechaincompress=threshold=0.05:ratio=3:attack=15:release=450:makeup=1[md];"
+        "[v][md]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[out]")
+    subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-i", str(voice_wav),
+                    "-stream_loop", "-1", "-i", str(music), "-filter_complex", graph,
+                    "-map", "[out]", "-ac", "2", "-c:a", "pcm_s16le", str(out_wav)], check=True)
+
+
 def render_clip(src: Path, words: list[dict], clip: dict, out_dir: Path, tmp: Path,
                 args) -> dict:
     W, H, _ = video_size(src)
@@ -593,6 +635,12 @@ def render_clip(src: Path, words: list[dict], clip: dict, out_dir: Path, tmp: Pa
     tmp.mkdir(parents=True, exist_ok=True)
     wav = tmp / "audio.wav"
     render_audio(src, keeps, wav)
+    music = None if args.no_music else resolve_music(clip.get("music"))
+    if music:
+        print(f"  trilha: {music.name}")
+        mixed = tmp / "audio_music.wav"
+        mix_music(wav, music, mixed, tl.duration, clip.get("music_lufs", args.music_lufs))
+        wav = mixed
 
     ass = tmp / "captions.ass"
     if not args.no_captions:
@@ -654,11 +702,18 @@ def write_summary(out_dir: Path, info: dict, clips: list[dict], results: dict) -
             continue
         segs = c.get("segments") or [[c["start"], c["end"]]]
         md += [f"## {c['id']:02d}. {c.get('title')}",
-               f"- Arquivo: `{Path(r['file']).name}`  |  {r['duration']}s  |  score {c.get('score', '-')}",
+               f"- Arquivo: `{Path(r['file']).name}`  |  {r['duration']}s  |  score {c.get('score', '-')}"
+               f"  |  tipo: {c.get('kind', 'conteudo')}",
                f"- Trechos originais: " + ", ".join(f"{fmt_ts(s)}–{fmt_ts(e)}" for s, e in segs),
                f"- Por quê: {c.get('why', '')}",
                "", "**Descrição:**", "", c.get("description", ""), "",
                "**Hashtags:** " + " ".join(c.get("hashtags", [])), ""]
+        products = c.get("products") or []
+        if products:
+            md += ["**Produtos para marcar (YouTube Shopping):**", ""]
+            md += [f"- {p.get('name')} — buscar: `{p.get('search', '')}` — {p.get('why', '')}"
+                   for p in products]
+            md += [""]
     (out_dir / "clips.md").write_text("\n".join(md), encoding="utf-8")
 
 
@@ -674,6 +729,10 @@ def main() -> None:
     ap.add_argument("--caption-y", type=int, default=1340)
     ap.add_argument("--upper", action="store_true", help="legendas em CAIXA ALTA")
     ap.add_argument("--no-captions", action="store_true")
+    ap.add_argument("--no-music", action="store_true", help="ignora o campo 'music' dos cortes")
+    ap.add_argument("--music-lufs", type=float, default=-24,
+                    help="volume base da trilha antes do ducking (LUFS; voz fica em -14). "
+                         "-24 → ~18 dB abaixo da voz na fala. Mais negativo = mais baixo")
     a = ap.parse_args()
 
     ensure_assets()

@@ -1,0 +1,261 @@
+"""Find trending long-form source videos worth cutting into Shorts.
+
+Usage:
+    python pipeline/discover.py                 # uses discover.json at project root
+    python pipeline/discover.py --days 7 --top 30
+    python pipeline/discover.py --query "teclado mecânico" --query "home office"
+
+How it ranks (no API key, yt-dlp only):
+  1. Candidates from YouTube searches (config "queries", recent uploads only) and from
+     the latest uploads of monitored channels (config "channels").
+  2. Long videos only (>= min_duration): those are what yields cuts.
+  3. Full metadata for each candidate (parallel): exact views, upload time, heatmap...
+  4. heat = views per day since upload; outlier = views / median views of the
+     channel's recent uploads (a fresh video already above the channel's normal is
+     the strongest trend signal there is).
+  5. Product hint: title/description/tags mention setup, gadget, review...
+     (affiliate potential for YouTube Shopping).
+
+Outputs work/discover/<date>.md (ranked table + URLs) and .json.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import re
+import statistics
+import sys
+import time
+import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import ROOT, WORK, fmt_ts  # noqa: E402
+
+CONFIG = ROOT / "discover.json"
+OUT_DIR = WORK / "discover"
+
+# YouTube search filter params ("sp"): upload date window + type=video.
+SP_BY_WINDOW = {1: "EgQIAhAB", 7: "EgQIAxAB", 31: "EgQIBBAB"}
+
+PRODUCT_RE = re.compile(
+    r"\b(setup|gadgets?|review|unboxing|teclado|mouse|fones?|headset|microfone|monitor|"
+    r"notebook|laptop|celular|smartphone|tablet|c[aâ]mera|webcam|ilumina[cç][aã]o|"
+    r"ring ?light|cadeira|mesa|home ?office|perif[eé]ricos?|achadinhos?|shopee|"
+    r"mercado livre|produtividade|ferramentas?|kit)\b", re.I)
+
+
+# Topic filter: generalist channels (big podcasts) post everything; keep only tech.
+# Checked against title + tags + start of description (sponsor blurbs come later).
+TOPIC_RE = re.compile(
+    r"\b(intelig[eê]ncia artificial|tecnologia|tech|programa[cç][aã]o|"
+    r"programador(es|a)?|dev(s|eloper)?|desenvolvedor(es|a)?|software|c[oó]digo|"
+    r"chatgpt|openai|claude|gemini|llm|rob[oô]s?|automa[cç][aã]o|computador|"
+    r"hackers?|ciberseguran[cç]a|startups?|big techs?|nvidia|apple|google|microsoft|"
+    r"celular|smartphone|gadgets?|setup|internet|algoritmos?|cloud)\b", re.I)
+# "IA"/"AI" only in caps: lowercase "ia"/"ai" are common Portuguese words (eu ia, e aí).
+TOPIC_CAPS_RE = re.compile(r"\b(I\.?A\.?s?|AI)\b")
+
+
+def is_tech(text: str) -> bool:
+    return bool(TOPIC_RE.search(text) or TOPIC_CAPS_RE.search(text))
+
+
+def log(msg: str) -> None:
+    print(msg, flush=True)
+
+
+def _ydl(**extra):
+    import yt_dlp
+
+    return yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "skip_download": True,
+                             "ignoreerrors": True, **extra})
+
+
+def _window(days: int) -> int:
+    return next(w for w in sorted(SP_BY_WINDOW) if w >= min(days, 31))
+
+
+# ---------------------------------------------------------------- candidates
+def search(query: str, days: int, limit: int) -> list[dict]:
+    url = ("https://www.youtube.com/results?search_query=" + urllib.parse.quote(query)
+           + "&sp=" + SP_BY_WINDOW[_window(days)])
+    with _ydl(extract_flat=True, playlistend=limit) as y:
+        r = y.extract_info(url, download=False) or {}
+    return [{"id": e["id"], "duration": e.get("duration"), "via": f"busca: {query}"}
+            for e in (r.get("entries") or []) if e and e.get("id")]
+
+
+def channel_uploads(url: str, limit: int) -> list[dict]:
+    """Latest uploads (flat). No 'lang' here: view counts parse correctly in English."""
+    url = url.rstrip("/")
+    if not url.endswith("/videos"):
+        url += "/videos"
+    with _ydl(extract_flat=True, playlistend=limit) as y:
+        r = y.extract_info(url, download=False) or {}
+    return [{"id": e["id"], "duration": e.get("duration"), "views": e.get("view_count")}
+            for e in (r.get("entries") or []) if e and e.get("id")]
+
+
+def details(vid: str) -> dict | None:
+    """Full metadata in original language (lang=pt avoids auto-translated titles)."""
+    with _ydl(extractor_args={"youtube": {"lang": ["pt"]}}) as y:
+        e = y.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
+    if not e:
+        return None
+    return {
+        "id": vid, "url": f"https://www.youtube.com/watch?v={vid}",
+        "title": e.get("title") or "", "channel": e.get("channel") or "",
+        "channel_id": e.get("channel_id"), "channel_url": e.get("channel_url"),
+        "views": e.get("view_count") or 0, "likes": e.get("like_count") or 0,
+        "comments": e.get("comment_count") or 0,
+        "timestamp": e.get("timestamp"), "upload_date": e.get("upload_date"),
+        "duration": e.get("duration") or 0, "live": e.get("live_status"),
+        "language": e.get("language"), "heatmap": bool(e.get("heatmap")),
+        "chapters": len(e.get("chapters") or []),
+        "_text": " ".join([e.get("title") or "", (e.get("description") or "")[:1500],
+                           " ".join(e.get("tags") or [])]),
+        "_topic": " ".join([e.get("title") or "", " ".join(e.get("tags") or []),
+                            (e.get("description") or "")[:400]]),
+    }
+
+
+# ---------------------------------------------------------------- scoring
+def score(v: dict, chan_median: float | None, now: float) -> dict:
+    age_days = max((now - (v["timestamp"] or now)) / 86400, 0.25)
+    heat = v["views"] / age_days
+    outlier = v["views"] / chan_median if chan_median else None
+    hits = sorted({m.lower() for m in PRODUCT_RE.findall(v["_text"])})
+    # rank: log heat, boosted by outlier (capped) and a small product bonus
+    rank = math.log10(heat + 1) * 10
+    if outlier:
+        rank += 6 * math.log2(min(max(outlier, 0.25), 8))
+    rank += 3 if hits else 0
+    rank += 2 if v["heatmap"] else 0
+    return {**v, "age_days": round(age_days, 1), "heat": round(heat),
+            "outlier": round(outlier, 2) if outlier else None,
+            "like_rate": round(100 * v["likes"] / v["views"], 1) if v["views"] else 0,
+            "product_hits": hits, "rank": round(rank, 1)}
+
+
+def _fmt_n(n: float) -> str:
+    for div, suf in ((1e6, "mi"), (1e3, "mil")):
+        if n >= div:
+            return f"{n / div:.1f}".rstrip("0").rstrip(".") + f" {suf}"
+    return str(int(n))
+
+
+# ---------------------------------------------------------------- main
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--config", default=str(CONFIG))
+    ap.add_argument("--days", type=int, help="só vídeos publicados nos últimos N dias")
+    ap.add_argument("--top", type=int, help="quantos mostrar no ranking")
+    ap.add_argument("--query", action="append", help="busca extra (pode repetir)")
+    ap.add_argument("--no-channels", action="store_true")
+    a = ap.parse_args()
+
+    cfg = json.loads(Path(a.config).read_text(encoding="utf-8"))
+    days = a.days or cfg.get("days", 14)
+    top = a.top or cfg.get("top", 25)
+    min_dur = cfg.get("min_duration", 600)
+    per_query = cfg.get("per_query", 15)
+    queries = (a.query or []) + ([] if a.query else cfg.get("queries", []))
+    channels = [] if a.no_channels else cfg.get("channels", [])
+    perm = {c.get("name", "").lower(): c.get("permission", "?") for c in channels}
+    t0 = time.time()
+
+    # 1. candidates
+    cands: dict[str, dict] = {}
+    for i, q in enumerate(queries, 1):
+        found = search(q, days, per_query)
+        log(f"[busca {i}/{len(queries)}] '{q}': {len(found)} vídeos")
+        for c in found:
+            cands.setdefault(c["id"], c)
+    medians: dict[str, float] = {}  # channel url/name -> median views of recent uploads
+    for i, ch in enumerate(channels, 1):
+        ups = channel_uploads(ch["url"], 15)
+        views = [u["views"] for u in ups if u.get("views")]
+        log(f"[canal {i}/{len(channels)}] {ch.get('name', ch['url'])}: {len(ups)} vídeos")
+        if views:
+            medians[ch["url"]] = statistics.median(views)
+        for u in ups:
+            cands.setdefault(u["id"], {**u, "via": f"canal: {ch.get('name', '')}"})
+
+    long_ids = [k for k, c in cands.items() if (c.get("duration") or min_dur) >= min_dur]
+    log(f"[candidatos] {len(cands)} únicos, {len(long_ids)} longos (≥ {min_dur // 60} min)")
+
+    # 2. full metadata (parallel)
+    vids: list[dict] = []
+    with ThreadPoolExecutor(6) as ex:
+        for n, d in enumerate(ex.map(details, long_ids), 1):
+            if d:
+                d["via"] = cands[d["id"]].get("via", "")
+                vids.append(d)
+            if n % 10 == 0 or n == len(long_ids):
+                log(f"[detalhes] {n}/{len(long_ids)}")
+    now = datetime.now(timezone.utc).timestamp()
+    langs = tuple(cfg.get("languages", ["pt"]))
+    min_views = cfg.get("min_views", 10000)
+    recent = [v for v in vids
+              if v["timestamp"] and now - v["timestamp"] <= days * 86400
+              and v["live"] not in ("is_upcoming", "is_live") and v["duration"] >= min_dur]
+    vids = [v for v in recent
+            if (v["language"] or "pt").lower().startswith(langs)
+            and v["views"] >= min_views and is_tech(v["_topic"])]
+    log(f"[recentes] {len(recent)} vídeos longos dos últimos {days} dias → "
+        f"{len(vids)} em {'/'.join(langs)}, tech, ≥ {_fmt_n(min_views)} views")
+
+    # 3. channel baselines for channels we don't monitor (top candidates only)
+    by_heat = sorted(vids, key=lambda v: v["views"] / max((now - v["timestamp"]) / 86400, .25),
+                     reverse=True)[: top * 2]
+    need = {v["channel_url"] for v in by_heat if v["channel_url"]} - set(medians)
+    if need:
+        log(f"[baseline] média de {len(need)} canais...")
+        with ThreadPoolExecutor(6) as ex:
+            for url, ups in zip(need, ex.map(lambda u: channel_uploads(u, 15), need)):
+                views = [u["views"] for u in ups if u.get("views")]
+                if views:
+                    medians[url] = statistics.median(views)
+    # monitored channels are keyed by their configured url; map by channel name too
+    for ch in channels:
+        for v in vids:
+            if v["channel"].lower() == ch.get("name", "").lower() and ch["url"] in medians:
+                medians.setdefault(v["channel_url"], medians[ch["url"]])
+
+    ranked = sorted((score(v, medians.get(v["channel_url"]), now) for v in vids),
+                    key=lambda v: v["rank"], reverse=True)[:top]
+
+    # 4. outputs
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y-%m-%d_%H%M")
+    for v in ranked:
+        v.pop("_text", None)
+        v.pop("_topic", None)
+        v["permission"] = perm.get(v["channel"].lower(), "?")
+    (OUT_DIR / f"{stamp}.json").write_text(json.dumps(ranked, ensure_ascii=False, indent=1),
+                                           encoding="utf-8")
+    md = [f"# Descoberta — {datetime.now():%d/%m/%Y %H:%M}",
+          f"Últimos {days} dias · vídeos ≥ {min_dur // 60} min · {len(vids)} analisados",
+          "", "heat = views/dia · outlier = views ÷ mediana do canal (>1 = acima do normal) · "
+          "perm = permissão de corte (config)", "",
+          "| # | Vídeo | Canal | Idade | Views | Heat/dia | Outlier | Likes% | Duração | Produto | Heatmap | Perm |",
+          "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    for i, v in enumerate(ranked, 1):
+        title = v["title"].replace("|", "/").replace("[", "(").replace("]", ")")[:70]
+        chan = v["channel"].replace("|", "/").strip()
+        md.append(f"| {i} | [{title}]({v['url']}) | {chan} | {v['age_days']}d | "
+                  f"{_fmt_n(v['views'])} | {_fmt_n(v['heat'])} | {v['outlier'] or '-'} | "
+                  f"{v['like_rate']} | {fmt_ts(v['duration'])} | "
+                  f"{', '.join(v['product_hits'][:3]) or '-'} | {'sim' if v['heatmap'] else '-'} | "
+                  f"{v['permission']} |")
+    out = OUT_DIR / f"{stamp}.md"
+    out.write_text("\n".join(md) + "\n", encoding="utf-8")
+    log(f"\nPRONTO em {time.time() - t0:.0f}s: {out}")
+
+
+if __name__ == "__main__":
+    main()

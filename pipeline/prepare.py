@@ -56,7 +56,8 @@ def _progress_hook():
                 speed = (d.get("speed") or 0) / 1e6
                 eta = d.get("eta")
                 print(f"[download] {name}: {pct:3d}% de {total / 1e6:.0f} MB"
-                      f" · {speed:.1f} MB/s · ETA {eta if eta is not None else '?'}s", flush=True)
+                      f" · {speed:.1f} MB/s · ETA {int(eta) if eta is not None else '?'}s",
+                      flush=True)
         elif d["status"] == "finished":
             print(f"[download] {name}: concluído", flush=True)
 
@@ -84,6 +85,8 @@ def download(url: str, max_height: int = 1080) -> Path:
     except Exception as e:  # noqa: BLE001 - any failure → legacy single-format path
         print(f"[download] HLS HD falhou ({e!r}); tentando formato combinado.", flush=True)
         _download_legacy(url, wd, src, max_height)
+        for leftover in ("video_hd.mp4", "audio.m4a", "audio_hls.mp4"):
+            (wd / leftover).unlink(missing_ok=True)
     _report_resolution(src)
     return wd
 
@@ -122,15 +125,35 @@ def _download_hls_hd(url: str, wd: Path, src: Path, max_height: int) -> None:
             "ba[ext=m4a][language!*=dubbed]/ba[ext=m4a]/ba")
     vpath, apath = wd / "video_hd.mp4", wd / "audio.m4a"
 
-    print(f"[download] vídeo HD via HLS (≤{h}p)...", flush=True)
-    with yt_dlp.YoutubeDL(_ydl_opts(vfmt, vpath)) as ydl:
-        ydl.download([url])
-    print("[download] áudio original via https...", flush=True)
-    with yt_dlp.YoutubeDL(_ydl_opts(afmt, apath.with_suffix(".%(ext)s"))) as ydl:
-        ydl.download([url])
-    afile = next((p for p in wd.glob("audio.*") if p.suffix not in (".part", ".ytdl")), None)
-    if not vpath.exists() or afile is None:
-        raise RuntimeError("vídeo ou áudio não baixou")
+    if vpath.exists() and vpath.stat().st_size > 0:  # resume after a failed audio step
+        print(f"[download] vídeo HD já baixado: {vpath.name}", flush=True)
+    else:
+        print(f"[download] vídeo HD via HLS (≤{h}p)...", flush=True)
+        with yt_dlp.YoutubeDL(_ydl_opts(vfmt, vpath)) as ydl:
+            ydl.download([url])
+    if not vpath.exists():
+        raise RuntimeError("vídeo HLS não baixou")
+
+    def audio_file() -> Path | None:
+        return next((p for p in wd.glob("audio*.*")
+                     if p.suffix not in (".part", ".ytdl") and p.stat().st_size > 0), None)
+
+    if audio_file() is None:
+        print("[download] áudio original via https...", flush=True)
+        try:
+            with yt_dlp.YoutubeDL(_ydl_opts(afmt, apath.with_suffix(".%(ext)s"))) as ydl:
+                ydl.download([url])
+        except Exception as e:  # noqa: BLE001
+            # https can 403 (e.g. JS challenge unsolved). Smallest muxed HLS format
+            # carries the default (= original) audio track; take the audio from it.
+            print(f"[download] áudio https falhou ({e!r}); usando áudio do HLS combinado.",
+                  flush=True)
+            with yt_dlp.YoutubeDL(_ydl_opts("w[protocol^=m3u8][acodec!=none]",
+                                            wd / "audio_hls.%(ext)s")) as ydl:
+                ydl.download([url])
+    afile = audio_file()
+    if afile is None:
+        raise RuntimeError("áudio não baixou")
 
     print("[download] juntando vídeo + áudio...", flush=True)
     tmp = wd / "source.tmp.mp4"

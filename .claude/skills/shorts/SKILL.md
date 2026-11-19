@@ -14,6 +14,26 @@ A quantidade de cortes você decide pelo conteúdo (ver passo 3).
 
 Python do projeto: `.venv/Scripts/python.exe` (Windows). Rode tudo a partir da raiz do projeto.
 
+## Canal: tech e produtividade, monetizado por afiliados
+Objetivo nº 1 é **monetizar** via programa de afiliados do YouTube Shopping (Shopee /
+Mercado Livre): marcar produtos no Short e ganhar comissão por venda. Mas canal que só
+fala de produto não cresce — o conteúdo é o que traz público. Então o mix é:
+- **~70% `conteudo`**: IA, carreira dev, salário, opinião forte, histórias — o que viraliza
+  e traz inscritos. Avaliado só pela rubrica do passo 3.
+- **~30% `produto`**: corte em que o produto **está no assunto** de forma natural — convidado
+  fala do setup, do gadget, da ferramenta física, do livro, do que mudou a produtividade
+  dele. Precisa passar na mesma rubrica (≥ 80): é conteúdo bom que *por acaso* vende.
+  Nunca force produto num corte que não fala de nada comprável.
+- Ao ler a transcrição, **cace também momentos de produto** (menções a fone, microfone,
+  teclado, mouse, monitor, cadeira, notebook, PC, celular, câmera, iluminação, livro,
+  hábito/rotina com objeto). Bons alvos Shopee: acessórios tech baratos (R$ 30–300),
+  compra por impulso. Itens caros (PS5, MacBook) servem de gancho, não de venda.
+- Para **todo** corte, sugira em `products` o que marcar (0–3 itens), mesmo nos de
+  `conteudo` quando houver ligação honesta. Lista vazia é melhor que produto aleatório.
+- A proporção 70/30 é do **canal ao longo do tempo**, não de cada vídeo — um vídeo sem
+  momento de produto rende 0 cortes `produto`, e tudo bem. Diga ao usuário se o vídeo
+  tem bom potencial de produto ou não.
+
 ## Público: Brasil (padrão)
 O conteúdo e a audiência são brasileiros. Tudo que você escrever (hook_text, título,
 descrição, hashtags) é em **PT-BR natural, como criador brasileiro fala** — nada de
@@ -60,9 +80,13 @@ Para cada candidato, avalie a rubrica (0–100):
 | **Valor / emoção** | 20 | Insight prático, fato contraintuitivo, história pessoal, humor, indignação, vulnerabilidade, opinião contrária ao senso comum, frase citável. Algo que a pessoa comentaria ou mandaria pra alguém. |
 | **Sinais de audiência** | 15 | Bate com pico do heatmap "Mais repetidos" (sinal mais forte que existe — é a audiência real), pico de energia, risadas, ritmo acelerado. Tema em alta para o público do canal. |
 
-Regras de duração: alvo **25–55 s** de fala final (os silêncios serão removidos, conte
-~10–15% menos que o trecho bruto). Mínimo 15 s. Até ~90 s só se a história segurar
-sozinha do começo ao fim. Diga isso no `why` quando passar de 60 s.
+Regras de duração: alvo **60–90 s** de fala final (preferência do usuário: cortes curtos
+demais não agradam). Os silêncios serão removidos — conte ~10% menos que o trecho bruto.
+Mínimo ~45 s. Até ~2 min se a história segurar sozinha do começo ao fim. Para chegar lá
+sem enrolação: inclua o contexto/pergunta que puxa o assunto, a continuação natural
+(exemplo, analogia, desdobramento) e **junte momentos vizinhos do mesmo tema num arco só**
+(ex.: duas perguntas seguidas sobre hackers viram um corte) em vez de entregar dois
+cortes curtos. Nunca estique com repetição ou digressão.
 
 **Quantidade: decisão sua, não do usuário.** Não existe cota nem proporção por minuto —
 a quantidade sai do conteúdo. Entregue só os candidatos que você postaria de verdade
@@ -104,6 +128,11 @@ a conta com corte fraco.
       "id": 1,
       "title": "Título para YouTube (≤ 60 caracteres, sem clickbait mentiroso)",
       "hook_text": null,
+      "kind": "conteudo",
+      "products": [
+        {"name": "Suporte de notebook ajustável", "search": "suporte notebook aluminio ajustavel",
+         "why": "aparece/é citado no setup dele aos 12:40"}
+      ],
       "segments": [[812.4, 841.9], [846.2, 861.0]],
       "layout": "auto",
       "score": 88,
@@ -115,6 +144,22 @@ a conta com corte fraco.
 }
 ```
 Idioma de título/descrição/hook = idioma do vídeo (PT-BR por padrão).
+
+- `kind`: `"conteudo"` ou `"produto"` (ver "Canal" no topo).
+- `products`: 0–3 itens para marcar no YouTube Shopping. `name` = produto genérico (não
+  invente marca/modelo que não foi dito; se o convidado citou marca, pode usar), `search` =
+  termo para achar na Shopee/ML, `why` = ligação com o corte (minuto em que é citado).
+  Num corte `produto`, a descrição pode convidar de leve ("o setup dele tá marcado aqui") —
+  sem virar anúncio.
+- Nos limites de `segments`, o `end` é o **fim** (`e`) da última palavra em `words.json`.
+- `music`: trilha de fundo (nome do arquivo em `assets/music/`, sem extensão). Escolha pelo
+  clima: tensão/hacker → `Stay_the_Course`; mistério/ritmo/negócios → `Rising_Tide`;
+  nostalgia/retrô → `Airship_Serenity`. Só faixas com licença que permite monetizar
+  (Kevin MacLeod/incompetech, CC BY 4.0 — catálogo em incompetech.com/music/royalty-free/pieces.json;
+  sem vocal). **Sempre** acrescente o crédito no fim da `description`:
+  `Música: "<faixa>" — Kevin MacLeod (incompetech.com). Licença CC BY 4.0: http://creativecommons.org/licenses/by/4.0/`.
+  Nunca use música famosa/protegida (Content ID tira a monetização). Nível já calibrado
+  (~18 dB abaixo da voz); `--music-lufs` ajusta, `--no-music` desliga.
 
 ### 6. Renderizar
 ```
@@ -137,6 +182,8 @@ trocas de falante, `fit_layout_share`). Se algo estiver errado, ajuste `clips.js
 (segments/layout/hook) ou flags e re-renderize só aquele corte com `--only`.
 
 ### 8. Entregar
-Resumo curto ao usuário: tabela com cada corte (arquivo, duração, score, por quê),
-caminho de `output/<id>/` e de `clips.md` (títulos, descrições, hashtags prontos para colar).
+Resumo curto ao usuário: tabela com cada corte (arquivo, duração, score, tipo
+conteudo/produto, por quê), produtos sugeridos para marcar, potencial de produto do vídeo
+(bom / fraco / nenhum), caminho de `output/<id>/` e de `clips.md` (títulos, descrições,
+hashtags e produtos prontos para colar).
 Lembre de forma breve: só publicar conteúdo próprio ou com permissão do dono do canal.
