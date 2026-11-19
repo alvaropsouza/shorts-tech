@@ -103,6 +103,16 @@ def permissions() -> dict[str, str]:
     return {c.get("name", "").lower(): c.get("permission", "?") for c in cfg.get("channels", [])}
 
 
+def _thumbs(vid: str, out_dir: Path, items: list) -> list[dict]:
+    res = []
+    for t in items:
+        f = (out_dir / str(t.get("file", ""))).resolve()
+        if f.is_file() and out_dir.resolve() in f.parents:
+            res.append({"t": t.get("t", 0), "file": f.name, "why": t.get("why", ""),
+                        "url": f"/video/{quote(vid)}/capas/{quote(f.name)}?v={int(f.stat().st_mtime)}"})
+    return res
+
+
 def collect() -> list[dict]:
     perm = permissions()
     sources = []
@@ -114,6 +124,7 @@ def collect() -> list[dict]:
         info = _load(WORK / vid / "info.json", {})
         status = load_status(out_dir)
         kinds = _load(out_dir / "kind.json", {})  # override manual feito na galeria
+        thumbs = _load(out_dir / "thumbs.json", {})
         items = []
         for cid, r in sorted(results.items(), key=lambda kv: int(kv[0])):
             f = out_dir / Path(r.get("file", "")).name
@@ -129,6 +140,7 @@ def collect() -> list[dict]:
                 "score": c.get("score"), "kind": kinds.get(cid) or c.get("kind", "conteudo"),
                 "why": c.get("why", ""), "products": c.get("products", []),
                 "music": c.get("music"), "status": status.get(cid, "revisar"),
+                "thumbs": _thumbs(vid, out_dir, thumbs.get(cid, [])),
             })
         channel = info.get("channel") or info.get("uploader") or ""
         work = WORK / vid
@@ -183,6 +195,9 @@ def delete(source, clip=None) -> dict:
             except ApiError:
                 item.rmdir()
                 raise
+        for capa in (out_dir / "capas").glob(f"{int(cid):02d}_*.jpg"):  # capas vão junto
+            (item / "capas").mkdir(exist_ok=True)
+            _move(capa, item / "capas" / capa.name)
         del results[cid]
         _save(results_p, results)
     _save(item / "meta.json", meta)
@@ -211,6 +226,10 @@ def restore(item_id) -> dict:
         results = _load(results_p, {})
         results[str(meta["clip"])] = meta["entry"]
         _save(results_p, results)
+        if (item / "capas").is_dir():
+            (target / "capas").mkdir(exist_ok=True)
+            for capa in (item / "capas").iterdir():
+                _move(capa, target / "capas" / capa.name)
     shutil.rmtree(item, ignore_errors=True)
     return {"ok": True, "source": src, "clip": meta.get("clip")}
 

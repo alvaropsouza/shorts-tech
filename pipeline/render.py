@@ -731,6 +731,7 @@ def main() -> None:
     ap.add_argument("--upper", action="store_true", help="legendas em CAIXA ALTA")
     ap.add_argument("--no-captions", action="store_true")
     ap.add_argument("--no-music", action="store_true", help="ignora o campo 'music' dos cortes")
+    ap.add_argument("--no-thumbs", action="store_true", help="não escolhe os quadros de capa")
     ap.add_argument("--music-lufs", type=float, default=-20,
                     help="volume base da trilha antes do ducking (LUFS; voz fica em -14). "
                          "-20 → ~12 dB abaixo da voz na fala. Mais negativo = mais baixo")
@@ -756,6 +757,11 @@ def main() -> None:
         out_dir.mkdir(parents=True, exist_ok=True)
         save_json(results_path, results)
     write_summary(out_dir, info, clips, results)
+    if not a.no_thumbs and out_dir.exists():
+        import thumbs
+        print("\n[capas] escolhendo os melhores quadros")
+        done = {str(c["id"]) for c in clips if (not only or c["id"] in only) and c["id"] in results}
+        thumbs.run_source(out_dir, done)
     print(f"\nPRONTO: {out_dir}")
 
 

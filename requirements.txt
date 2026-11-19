@@ -1,5 +1,6 @@
 ﻿faster-whisper
-opencv-python
+opencv-contrib-python  # superset do opencv-python; exigido pelo mediapipe
+mediapipe  # thumbs.py: blendshapes do rosto (olhos, sorriso, pose)
 numpy
 yt-dlp[default]
 nvidia-cublas-cu12

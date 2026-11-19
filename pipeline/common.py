@@ -20,6 +20,17 @@ FACE_MODEL_URL = (
     "face_detection_yunet/face_detection_yunet_2023mar.onnx"
 )
 
+LANDMARK_MODEL = MODELS / "face_landmarker.task"
+LANDMARK_MODEL_URL = (
+    "https://storage.googleapis.com/mediapipe-models/face_landmarker/"
+    "face_landmarker/float16/latest/face_landmarker.task"
+)
+HAND_MODEL = MODELS / "hand_landmarker.task"
+HAND_MODEL_URL = (
+    "https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
+    "hand_landmarker/float16/latest/hand_landmarker.task"
+)
+
 OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
 
 # Windows consoles default to cp1252; force UTF-8 so accents print fine.

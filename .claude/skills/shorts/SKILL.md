@@ -169,6 +169,9 @@ Idioma de título/descrição/hook = idioma do vídeo (PT-BR por padrão).
 Opções: `--max-gap 0.35` (silêncio máximo mantido; menor = mais frenético),
 `--punch 1.12` (zoom alternado nos jump cuts; `1` desliga), `--upper` (legenda caixa alta),
 `--caption-y 1340`, `--no-captions`. Rode em background se forem muitos cortes.
+No fim o render escolhe 3 quadros de capa por corte (`pipeline/thumbs.py`: rosto nítido,
+frontal, olhos abertos) → `output/<id>/capas/` + `thumbs.json`; `--no-thumbs` desliga.
+Shorts não aceitam thumbnail própria: o usuário escolhe esse tempo no app (galeria mostra).
 
 ### 7. Controle de qualidade (obrigatório)
 Para cada Short gerado, faça contact sheet do arquivo final em 4–6 pontos
