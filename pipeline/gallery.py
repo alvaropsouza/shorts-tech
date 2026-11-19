@@ -34,6 +34,7 @@ from common import OUTPUT, ROOT, WORK  # noqa: E402
 UI = Path(__file__).resolve().parent / "gallery_ui"
 TRASH = OUTPUT / ".lixeira"
 STATES = ("revisar", "aprovado", "publicado")
+KINDS = ("conteudo", "produto")
 RANGE_CAP = 2 << 20  # max bytes per range response: keeps file handles short-lived
 
 
@@ -112,6 +113,7 @@ def collect() -> list[dict]:
         clips = {str(c["id"]): c for c in _load(WORK / vid / "clips.json", {}).get("clips", [])}
         info = _load(WORK / vid / "info.json", {})
         status = load_status(out_dir)
+        kinds = _load(out_dir / "kind.json", {})  # override manual feito na galeria
         items = []
         for cid, r in sorted(results.items(), key=lambda kv: int(kv[0])):
             f = out_dir / Path(r.get("file", "")).name
@@ -124,7 +126,7 @@ def collect() -> list[dict]:
                 "bytes": f.stat().st_size,
                 "duration": r.get("duration"), "title": c.get("title", f.stem),
                 "description": c.get("description", ""), "hashtags": c.get("hashtags", []),
-                "score": c.get("score"), "kind": c.get("kind", "conteudo"),
+                "score": c.get("score"), "kind": kinds.get(cid) or c.get("kind", "conteudo"),
                 "why": c.get("why", ""), "products": c.get("products", []),
                 "music": c.get("music"), "status": status.get(cid, "revisar"),
             })
@@ -252,8 +254,20 @@ def set_status(source, clip, value) -> dict:
     return {"ok": True}
 
 
+def set_kind(source, clip, value) -> dict:
+    if value not in KINDS:
+        raise ApiError(f"tipo inválido: {value}")
+    out_dir = _source_dir(source)
+    p = out_dir / "kind.json"
+    kinds = _load(p, {})
+    kinds[str(int(clip))] = value
+    _save(p, kinds)
+    return {"ok": True}
+
+
 POST_ROUTES = {
     "/api/status": lambda d: set_status(d["source"], d["clip"], d["status"]),
+    "/api/kind": lambda d: set_kind(d["source"], d["clip"], d["kind"]),
     "/api/delete": lambda d: delete(d["source"], d.get("clip")),
     "/api/restore": lambda d: restore(d["item"]),
     "/api/trash/empty": lambda d: trash_empty(),

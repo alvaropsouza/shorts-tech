@@ -40,6 +40,12 @@ kbd{font:600 11px/1 var(--slate);font-stretch:90%;border:1px solid currentColor;
 .count:hover{background:rgba(140,150,161,.16)}
 .count[aria-pressed=true]{background:var(--film);color:var(--paper)}
 .count[aria-pressed=true] b{color:var(--paper)}
+.count.warnf b{color:var(--red)}
+.count.warnf[aria-pressed=true]{background:var(--red)}
+.count.warnf[aria-pressed=true] b{color:var(--paper)}
+.mix{font-size:13px;color:var(--steel-ink);padding:6px 10px;white-space:nowrap}
+.mix b{font:700 18px/1 var(--slate);font-stretch:70%;color:var(--film)}
+.mix.off b{color:var(--red)}
 .bar .spacer{flex:1}
 .search{width:min(280px,30vw);background:var(--paper);border:1px solid var(--steel);border-radius:3px;padding:7px 10px}
 .search::placeholder{color:var(--steel-ink)}
@@ -77,8 +83,12 @@ kbd{font:600 11px/1 var(--slate);font-stretch:90%;border:1px solid currentColor;
 .mark.ring{inset:-9px -12px -9px -14px;width:calc(100% + 26px);height:calc(100% + 18px);stroke:var(--red);stroke-width:3.5;display:none}
 .frame.is-current .mark.ring{display:block}
 .frame.is-current.drawn .mark.ring path{animation:draw .45s ease-out}
-.mark.check{right:6px;top:6px;width:34px;height:34px;stroke:var(--paper);stroke-width:4.5;filter:drop-shadow(0 1px 1px rgba(0,0,0,.6));display:none}
+.mark.check{right:4px;top:4px;width:36px;height:36px;stroke:var(--red);stroke-width:3.5;display:none}
 .frame.st-aprovado .mark.check{display:block}
+.mark.check .halo{stroke:none;stroke-width:7}
+.frame.lowc .mark.check .halo{stroke:var(--paper);opacity:.85}
+.frame.lowc.bright .mark.check .halo{stroke:var(--film)}
+.frame.ticked .mark.check path{animation:draw .35s ease-out}
 .mark.cross{inset:8%;width:84%;height:84%;stroke:var(--red);stroke-width:6;display:none}
 .frame.striking .mark.cross{display:block}
 .frame.striking .mark.cross path{animation:draw .28s ease-out}
@@ -114,6 +124,9 @@ kbd{font:600 11px/1 var(--slate);font-stretch:90%;border:1px solid currentColor;
 .clipmeta details{flex-basis:100%;text-align:left}
 .clipmeta summary{cursor:pointer;text-align:center}
 .clipmeta details p{margin:6px 0 0;color:var(--film)}
+.kindbtn{background:none;border:1px dashed var(--steel);border-radius:3px;padding:2px 8px;color:var(--steel-ink);font-size:13px}
+.kindbtn:hover{border-color:var(--film);color:var(--film)}
+.kindbtn[aria-pressed=true]{border-style:solid;border-color:var(--film);color:var(--film);font-weight:700}
 
 /* ficha */
 .sheet{margin:4px 16px 16px 0;background:var(--paper);border-radius:3px;box-shadow:0 1px 0 rgba(140,150,161,.5),0 10px 30px -12px rgba(28,32,38,.25);overflow-y:auto;padding:20px 22px 28px}
@@ -169,9 +182,9 @@ dialog::backdrop{background:rgba(28,32,38,.5)}
 dialog h2{margin:0 0 8px;font:700 22px/1.15 var(--slate);font-stretch:75%}
 dialog p{margin:0 0 12px}
 dialog .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
-.check{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;background:var(--field);border-radius:3px;font-size:14px}
-.check input{margin-top:4px;accent-color:var(--red)}
-.check strong{color:var(--red)}
+.optin{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;background:var(--field);border-radius:3px;font-size:14px}
+.optin input{margin-top:4px;accent-color:var(--red)}
+.optin strong{color:var(--red)}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:6px 0 0;align-items:center}
 .keys dt{text-align:right}
 .keys dt kbd{margin:0 0 0 3px;opacity:1;font-size:12px}
@@ -218,7 +231,9 @@ dialog .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
     <button class="count" data-f="revisar" aria-pressed="false"><b id="nRev">0</b> a revisar</button>
     <button class="count" data-f="aprovado" aria-pressed="false"><b id="nApr">0</b> prontos para publicar</button>
     <button class="count" data-f="publicado" aria-pressed="false"><b id="nPub">0</b> publicados</button>
+    <button class="count warnf" data-f="aviso" aria-pressed="false" id="warnCount" hidden><b id="nWarn">0</b> com aviso</button>
   </div>
+  <span class="mix" id="mix" hidden></span>
   <span class="spacer"></span>
   <div class="vol" role="group" aria-label="Volume geral">
     <button class="tool" id="mute" aria-label="Silenciar (M)" title="Silenciar (M)"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="w1" d="M16 9.5a3.5 3.5 0 0 1 0 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="w2" d="M18.5 7a7 7 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="x" d="M16 9l5 6M21 9l-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
@@ -272,7 +287,7 @@ dialog .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
     <dt><kbd>Espaço</kbd></dt><dd>Tocar / pausar</dd>
     <dt><kbd>−</kbd><kbd>+</kbd></dt><dd>Baixar / subir o volume geral</dd>
     <dt><kbd>M</kbd></dt><dd>Silenciar / ativar som</dd>
-    <dt><kbd>A</kbd></dt><dd>Aprovar (ou voltar para a revisar)</dd>
+    <dt><kbd>A</kbd></dt><dd>Aprovar e ir para o próximo a revisar (ou voltar para a revisar)</dd>
     <dt><kbd>B</kbd></dt><dd>Baixar o mp4</dd>
     <dt><kbd>T</kbd></dt><dd>Copiar título</dd>
     <dt><kbd>D</kbd></dt><dd>Copiar descrição com hashtags</dd>
@@ -360,7 +375,7 @@ async function load(selectKey) {
 }
 
 function matches(c) {
-  if (S.filter && c.status !== S.filter) return false;
+  if (S.filter === 'aviso' ? !warnings(c).length : S.filter && c.status !== S.filter) return false;
   if (!S.q) return true;
   return (c.title + ' ' + c.description + ' ' + c.hashtags.join(' ') + ' ' + c.source.title).toLowerCase().includes(S.q);
 }
@@ -368,7 +383,8 @@ const visible = () => S.list.filter(matches);
 
 /* ---------- tira de filme ---------- */
 const RING = '<svg class="mark ring" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M58 2 C84 3 98 20 97 50 C96 82 80 98 49 97 C19 96 3 80 3 49 C3 21 20 4 47 4 C55 4 62 6 66 8"/></svg>';
-const CHECK = '<svg class="mark check" viewBox="0 0 40 40" aria-hidden="true"><path d="M6 21 C10 24 13 28 16 34 C21 22 28 12 36 5"/></svg>';
+const CHECK_D = 'M6 21 C10 24 13 28 16 34 C21 22 28 12 36 5';
+const CHECK = `<svg class="mark check" viewBox="0 0 40 40" aria-hidden="true"><path class="halo" vector-effect="non-scaling-stroke" d="${CHECK_D}"/><path vector-effect="non-scaling-stroke" d="${CHECK_D}"/></svg>`;
 const CROSS = '<svg class="mark cross" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M8 6 C35 35 62 64 94 95 M92 5 C64 36 36 66 6 96"/></svg>';
 
 function renderStrip() {
@@ -389,6 +405,7 @@ function renderStrip() {
         <span class="edge">${esc(s.id.toUpperCase())}  ${nn(c.id)}</span><span class="num">${nn(c.id)}</span>
         <span class="warn" aria-hidden="true">!</span>${CHECK}<span class="tape">publicado</span>${CROSS}${RING}`;
       f.onclick = () => select(c);
+      f.querySelector('video').addEventListener('loadeddata', e => measureCorner(e.target), {once: true});
       reel.appendChild(f);
       paintFrame(c);
     }
@@ -399,11 +416,38 @@ function renderStrip() {
   applyFilter();
 }
 
+function endAnim(e) {
+  const f = e.target.closest('.frame'); if (!f) return;
+  const cls = e.target.closest('.ring') ? 'drawn' : e.target.closest('.check') ? 'ticked' : e.target.closest('.tape') ? 'taped' : null;
+  if (cls) f.classList.remove(cls);
+}
+$('#reel').addEventListener('animationend', endAnim);
+$('#reel').addEventListener('animationcancel', endAnim);
+// V vermelho sobre fundo parecido some: mede o canto do quadro e liga um contorno quando falta contraste
+const lum = (r, g, b) => { const l = v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; return .2126 * l(r) + .7152 * l(g) + .0722 * l(b); };
+const RED_L = lum(0xC4, 0x2A, 0x2F);
+function measureCorner(v) {
+  const f = v.closest('.frame'); if (!f || !v.videoWidth) return;
+  try {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 8;
+    const w = v.videoWidth, h = v.videoHeight, sz = Math.round(w * .3);
+    const x = cv.getContext('2d', {willReadFrequently: true});
+    x.drawImage(v, w - sz, 0, sz, sz, 0, 0, 8, 8);
+    const d = x.getImageData(0, 0, 8, 8).data; let r = 0, g = 0, b = 0;
+    for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+    const L = lum(r / 64, g / 64, b / 64), ratio = (Math.max(L, RED_L) + .05) / (Math.min(L, RED_L) + .05);
+    f.classList.toggle('lowc', ratio < 2.5); f.classList.toggle('bright', L > RED_L);
+  } catch {}
+}
+
 const frameOf = c => c && document.querySelector(`.frame[data-key="${CSS.escape(keyOf(c))}"]`);
+const ANIM = ['drawn', 'ticked', 'taped'];  // classes de animação: ficam até a animação acabar
+const KEEP = [...ANIM, 'lowc', 'bright'];
 function paintFrame(c, extra = '') {
   const f = frameOf(c); if (!f) return;
   const w = warnings(c);
-  f.className = `frame st-${c.status}${w.length ? ' has-warn' : ''}${S.cur === c ? ' is-current' : ''}${extra}`;
+  const keep = KEEP.filter(k => f.classList.contains(k) && (k !== 'drawn' || S.cur === c)).map(k => ' ' + k).join('');
+  f.className = `frame st-${c.status}${w.length ? ' has-warn' : ''}${S.cur === c ? ' is-current' : ''}${keep}${extra}`;
   f.title = `${nn(c.id)}. ${c.title}\n${STATE_LABEL[c.status]}${w.length ? '\n! ' + w.join('\n! ') : ''}`;
 }
 
@@ -422,6 +466,16 @@ function applyFilter() {
 function counts() {
   const by = st => S.list.filter(c => c.status === st).length;
   $('#nRev').textContent = by('revisar'); $('#nApr').textContent = by('aprovado'); $('#nPub').textContent = by('publicado');
+  const nw = S.list.filter(c => warnings(c).length).length;
+  $('#nWarn').textContent = nw; $('#warnCount').hidden = !nw && S.filter !== 'aviso';
+  const go = S.list.filter(c => c.status !== 'revisar'), np = go.filter(c => c.kind === 'produto').length;
+  const mix = $('#mix'); mix.hidden = !go.length;
+  if (go.length) {
+    const pct = Math.round(np / go.length * 100);
+    mix.innerHTML = `<b>${pct}%</b> produto`;
+    mix.classList.toggle('off', pct < 20 || pct > 40);
+    mix.title = `${np} de ${go.length} cortes aprovados/publicados são de produto. Meta do canal: ~30% produto, 70% conteúdo.`;
+  }
   document.querySelectorAll('.count').forEach(b => b.setAttribute('aria-pressed', String(S.filter === b.dataset.f)));
 }
 async function trashCount() {
@@ -487,9 +541,17 @@ function renderStage() {
   document.querySelectorAll('.states button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.s === c.status)));
   $('#clipmeta').innerHTML = `<span class="dur">${fmtDur(c.duration)}</span>
     ${c.score != null ? `<span>score ${esc(c.score)}</span>` : ''}
-    <span>${c.kind === 'produto' ? 'corte de produto' : 'corte de conteúdo'}</span>
+    <button class="kindbtn" id="kindBtn" aria-pressed="${c.kind === 'produto'}" title="Clique para alternar entre conteúdo e produto">${c.kind === 'produto' ? 'corte de produto' : 'corte de conteúdo'}</button>
     ${c.music ? `<span>trilha ${esc(musicName(c.music))}</span>` : '<span>sem trilha</span>'}
     ${c.why ? `<details><summary>Por que esse corte</summary><p>${esc(c.why)}</p></details>` : ''}`;
+}
+
+$('#clipmeta').addEventListener('click', e => { if (e.target.closest('#kindBtn') && S.cur) toggleKind(S.cur); });
+async function toggleKind(c) {
+  const before = c.kind, k = before === 'produto' ? 'conteudo' : 'produto';
+  c.kind = k; renderStage(); renderSheet(); counts();
+  try { await api('/api/kind', {source: c.source.id, clip: c.id, kind: k}); toast(k === 'produto' ? 'Marcado como corte de produto' : 'Marcado como corte de conteúdo'); }
+  catch (e) { c.kind = before; renderStage(); renderSheet(); counts(); fail('Não deu para salvar o tipo', e); }
 }
 
 /* ---------- ficha ---------- */
@@ -526,7 +588,8 @@ function renderSheet() {
           : credit ? '<p class="note good">Crédito da música incluído.</p>' : ''}`, isDone(c, 'desc'))}
       ${step('prod', 4, 'Marcar produtos', prods.length ? prods.map((p, i) => `<div class="prod"><b>${esc(p.name)}</b>${p.why ? `<div class="w">${esc(p.why)}</div>` : ''}
           <a href="${shopee(p.search || p.name)}" target="_blank" rel="noopener" data-a="prodlink">Shopee</a><a href="${ml(p.search || p.name)}" target="_blank" rel="noopener" data-a="prodlink">Mercado Livre</a><button class="linkbtn" data-a="term" data-i="${i}">Copiar termo</button></div>`).join('')
-        : '<p class="meta-sub">Corte de conteúdo, sem produtos para marcar.</p>', !prods.length || isDone(c, 'prod'))}
+        : c.kind === 'produto' ? `<p class="note bad">Corte de produto sem produto listado. Adicione em work/${esc(s.id)}/clips.json (products).</p>`
+        : '<p class="meta-sub">Corte de conteúdo, sem produtos para marcar.</p>', (!prods.length && c.kind !== 'produto') || isDone(c, 'prod'))}
       ${step('pub', 5, 'Marcar publicado', c.status === 'publicado'
         ? '<span class="pubdone">Publicado.</span><button class="btn ghost" data-a="unpub">Voltar para aprovado</button>'
         : '<button class="btn go" data-a="pub">Marcar publicado<kbd>P</kbd></button>', c.status === 'publicado')}
@@ -558,7 +621,7 @@ function copyDesc(c) { copy(fullDesc(c), 'Descrição copiada'); markDone(c, 'de
 async function setStatus(c, st) {
   if (c.status === st) return;
   const before = c.status; c.status = st;
-  paintFrame(c, st === 'publicado' ? ' taped' : ''); counts(); renderStage(); renderSheet(); applyFilter();
+  paintFrame(c, st === 'publicado' ? ' taped' : st === 'aprovado' ? ' ticked' : ''); counts(); renderStage(); renderSheet(); applyFilter();
   try {
     await api('/api/status', {source: c.source.id, clip: c.id, status: st});
     toast({revisar: 'Voltou para a revisar', aprovado: before === 'publicado' ? 'Voltou para aprovado' : 'Corte aprovado', publicado: 'Marcado como publicado'}[st]);
@@ -568,7 +631,14 @@ async function setStatus(c, st) {
   }
 }
 document.querySelectorAll('.states button').forEach(b => b.onclick = () => S.cur && setStatus(S.cur, b.dataset.s));
-const toggleApprove = c => setStatus(c, c.status === 'revisar' ? 'aprovado' : 'revisar');
+function toggleApprove(c, advance = false) {
+  if (c.status !== 'revisar') return setStatus(c, 'revisar');
+  const v = visible(), i = v.indexOf(c);
+  const next = advance && ([...v.slice(i + 1), ...v.slice(0, Math.max(i, 0))].find(x => x.status === 'revisar') || null);
+  setStatus(c, 'aprovado');
+  if (next) select(next);
+  else if (S.cur === c && !matches(c)) select(visible()[0] || null);
+}
 const togglePublish = c => setStatus(c, c.status === 'publicado' ? 'aprovado' : 'publicado');
 
 /* ---------- confirmação ---------- */
@@ -614,7 +684,7 @@ async function restoreItem(item, selectKey, msg) {
 
 /* ---------- apagar vídeo de origem ---------- */
 async function openSourceDelete(s) {
-  const extra = s.work_bytes ? `<label class="check"><input type="checkbox" id="alsoWork"><span>Apagar também os arquivos de trabalho (work/${esc(s.id)}, ${fmtBytes(s.work_bytes)}).
+  const extra = s.work_bytes ? `<label class="optin"><input type="checkbox" id="alsoWork"><span>Apagar também os arquivos de trabalho (work/${esc(s.id)}, ${fmtBytes(s.work_bytes)}).
     <strong>Isso é definitivo:</strong> não passa pela lixeira e não dá para restaurar. Para refazer cortes desse vídeo será preciso baixar de novo.</span></label>` : '';
   const n = s.clips.length;
   const ok = await confirmBox({
@@ -713,7 +783,7 @@ document.addEventListener('keydown', e => {
   }
   if (k === 'm' || k === 'M') { e.preventDefault(); $('#mute').click(); return; }
   if (k === '-' || k === '+' || k === '=') { e.preventDefault(); VOL.v += k === '-' ? -0.1 : 0.1; VOL.m = false; applyVol(); toast(`Volume ${Math.round(VOL.v * 100)}`); return; }
-  const map = {t:() => copyTitle(c), d: () => copyDesc(c), b: () => download(c), a: () => toggleApprove(c), p: () => togglePublish(c)};
+  const map = {t:() => copyTitle(c), d: () => copyDesc(c), b: () => download(c), a: () => toggleApprove(c, true), p: () => togglePublish(c)};
   const fn = map[k.toLowerCase()];
   if (fn) { e.preventDefault(); fn(); return; }
   if (k === 'Delete') { e.preventDefault(); deleteClip(c); }
