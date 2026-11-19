@@ -1,0 +1,142 @@
+---
+name: shorts
+description: Gera Shorts/Reels/TikToks prontos a partir de um vídeo do YouTube — baixa, transcreve, escolhe os melhores momentos (critérios de viralização), corta silêncios, enquadra no falante em 9:16, legenda palavra a palavra e exporta com título/descrição/hashtags. Use quando o usuário colar uma URL do YouTube pedindo cortes, shorts, clipes ou "melhores momentos".
+argument-hint: <url-do-youtube> [instruções extras]
+---
+
+# /shorts — vídeo longo → Shorts prontos
+
+Você é o editor-chefe. Os scripts fazem o trabalho braçal (download, transcrição,
+rastreio de rosto, render); **você** decide o que vira Short e como.
+
+Entrada do usuário: `$ARGUMENTS` (URL + opcionalmente tema, idioma, estilo).
+A quantidade de cortes você decide pelo conteúdo (ver passo 3).
+
+Python do projeto: `.venv/Scripts/python.exe` (Windows). Rode tudo a partir da raiz do projeto.
+
+## Público: Brasil (padrão)
+O conteúdo e a audiência são brasileiros. Tudo que você escrever (hook_text, título,
+descrição, hashtags) é em **PT-BR natural, como criador brasileiro fala** — nada de
+tradução literal de fórmulas gringas.
+- **O que costuma performar no BR**: humor e zoeira, polêmica/opinião forte ("ninguém fala
+  disso"), histórias pessoais com virada, "react" a algo absurdo, dinheiro/carreira/salário
+  com números concretos (R$), treta e discordância entre convidados, frase de efeito citável,
+  dica prática do tipo "faz isso e para de fazer aquilo".
+- **Gírias e oralidade** ("mano", "cara", "tipo", "véi", "pô") são parte do charme — não
+  corte a fala só por ser informal. Corte enrolação, não personalidade.
+- **hook_text** no tom do público: direto, curioso, coloquial. Ex.: "Ele perdeu tudo por
+  causa disso", "Ninguém te conta isso sobre CLT", "A pior decisão da carreira dele".
+  Evite caixa alta inteira, excesso de emoji e clickbait que o corte não entrega.
+- **Hashtags**: 3–5, em português, específicas do nicho (#programacao, #empreendedorismo,
+  #podcastbrasil) + `#shorts`. Nada de hashtag genérica em inglês tipo #viral #fyp.
+- Moeda em R$, referências brasileiras (CLT, INSS, Pix, Enem...) são ganchos fortes para esse público.
+
+## Fluxo
+
+### 1. Preparar
+```
+.venv/Scripts/python.exe pipeline/prepare.py "<URL>"              # padrão: português
+.venv/Scripts/python.exe pipeline/prepare.py "<URL>" --lang auto  # vídeo em outro idioma
+```
+Demora (download + Whisper). Rode em background se o vídeo for longo (>20 min) e
+aguarde a notificação. Saída em `work/<video_id>/`. Se já existir, os passos são pulados.
+A transcrição remove sozinha as hesitações ("ãh", "hum", "éé") na edição; "né"/"tipo"
+ficam — se atrapalharem num trecho, pule-os com `segments`.
+
+### 2. Ler e entender o vídeo INTEIRO
+- Leia `work/<id>/signals.md` (heatmap "Mais repetidos", picos de energia, capítulos).
+- Leia `work/<id>/transcript.txt` **inteiro** (use offset/limit se for grande).
+  Formato: `[inicio-fim] frase` em segundos do original.
+- Entenda o tema, quem fala, o arco do vídeo e o público do canal antes de escolher.
+
+### 3. Garimpar candidatos e filtrar sem dó
+Para cada candidato, avalie a rubrica (0–100):
+
+| Critério | Peso | O que procurar |
+|---|---|---|
+| **Gancho (0–3 s)** | 25 | Primeira frase prende sozinha: afirmação forte/polêmica, número surpreendente, pergunta intrigante, conflito, "o erro que…", começo de história com tensão. Nunca começar com "então", "e aí", "tipo", "né", respiração, ou no meio do raciocínio. |
+| **Autossuficiente** | 20 | Faz sentido sem o resto do vídeo. Sem "como eu disse antes", pronomes sem referente, piadas internas sem setup. |
+| **Arco + payoff** | 20 | Setup → tensão → recompensa (conclusão, punchline, revelação, dica). **Termina logo após o payoff** — nada de rabo. Final que "fecha" ou que faz loop com o início é ótimo. |
+| **Valor / emoção** | 20 | Insight prático, fato contraintuitivo, história pessoal, humor, indignação, vulnerabilidade, opinião contrária ao senso comum, frase citável. Algo que a pessoa comentaria ou mandaria pra alguém. |
+| **Sinais de audiência** | 15 | Bate com pico do heatmap "Mais repetidos" (sinal mais forte que existe — é a audiência real), pico de energia, risadas, ritmo acelerado. Tema em alta para o público do canal. |
+
+Regras de duração: alvo **25–55 s** de fala final (os silêncios serão removidos, conte
+~10–15% menos que o trecho bruto). Mínimo 15 s. Até ~90 s só se a história segurar
+sozinha do começo ao fim. Diga isso no `why` quando passar de 60 s.
+
+**Quantidade: decisão sua, não do usuário.** Não existe cota nem proporção por minuto —
+a quantidade sai do conteúdo. Entregue só os candidatos que você postaria de verdade
+(score ≥ 80 e nenhum critério fraco). Um vídeo excelente pode render vários; um vídeo
+comum pode render **1 só — ou nenhum**, e tudo bem (diga isso ao usuário em vez de
+encher linguiça). Na dúvida entre dois cortes medianos e um ótimo, entregue o ótimo.
+Raramente passa de 4–5; se passar, confira se cada um se sustenta sozinho e não é
+variação do mesmo assunto. Sem sobreposição entre cortes. Diversifique temas.
+Se o usuário mencionar um número, trate como teto, não como meta — nunca complete
+a conta com corte fraco.
+
+### 4. Lapidar cada corte (é aqui que se ganha retenção)
+- **Limites exatos**: `start` = início da primeira palavra da frase-gancho; `end` = fim
+  da última palavra do payoff. Use os tempos do transcript; confira em `words.json`
+  quando precisar de precisão de palavra.
+- **Remover enrolação**: use vários `segments` para pular digressões, repetições,
+  "deixa eu pensar", interrupções e falsos começos — cortando sempre em fronteira de frase,
+  sem mudar o sentido do que a pessoa disse.
+- **Cold open (opcional, com moderação)**: se a frase mais forte está no meio, ela pode
+  vir primeiro como teaser (segmento 1) e depois o contexto (segmentos seguintes) —
+  só quando ficar natural e não descontextualizar.
+- **hook_text**: **padrão `null`** — o usuário prefere os Shorts sem título na tela
+  (o gancho é a própria fala). Só preencha se o usuário pedir. Se pedir: 3–8 palavras,
+  lacuna de curiosidade, honesto, sem repetir a primeira frase falada.
+- **Layout**: confira o visual. Gere um contact sheet:
+  ```
+  .venv/Scripts/python.exe pipeline/frames.py work/<id> 120 135 150 165
+  ```
+  e abra a imagem com Read. `"auto"` (padrão) segue o rosto de quem fala e cai para
+  tela cheia com fundo desfocado quando não há rosto. Use `"fit"` quando o conteúdo
+  visual importa (slides, código, tela, jogo, demonstração, gráfico); `"face"` para
+  forçar seguir rosto.
+
+### 5. Escrever `work/<id>/clips.json`
+```json
+{
+  "clips": [
+    {
+      "id": 1,
+      "title": "Título para YouTube (≤ 60 caracteres, sem clickbait mentiroso)",
+      "hook_text": null,
+      "segments": [[812.4, 841.9], [846.2, 861.0]],
+      "layout": "auto",
+      "score": 88,
+      "why": "Gancho: ... | Payoff: ... | Heatmap pico em 13:40",
+      "description": "1–2 frases que vendem o corte + crédito: Trecho de \"<título>\" — <canal>. Vídeo completo: <url>",
+      "hashtags": ["#shorts", "#tema", "#nicho"]
+    }
+  ]
+}
+```
+Idioma de título/descrição/hook = idioma do vídeo (PT-BR por padrão).
+
+### 6. Renderizar
+```
+.venv/Scripts/python.exe pipeline/render.py work/<id>
+.venv/Scripts/python.exe pipeline/render.py work/<id> --only 2,5      # refazer alguns
+```
+Opções: `--max-gap 0.35` (silêncio máximo mantido; menor = mais frenético),
+`--punch 1.12` (zoom alternado nos jump cuts; `1` desliga), `--upper` (legenda caixa alta),
+`--caption-y 1340`, `--no-captions`. Rode em background se forem muitos cortes.
+
+### 7. Controle de qualidade (obrigatório)
+Para cada Short gerado, faça contact sheet do arquivo final em 4–6 pontos
+(início, meio, viradas de falante, fim) e **olhe**:
+```
+.venv/Scripts/python.exe pipeline/frames.py output/<id>/01_xxx.mp4 0.5 5 12 20 28 --out work/<id>/qa_01.jpg
+```
+Verifique: rosto enquadrado e não cortado, legenda legível e não cobrindo o rosto,
+hook visível, layout certo. Leia `output/<id>/results.json` (duração, jump cuts,
+trocas de falante, `fit_layout_share`). Se algo estiver errado, ajuste `clips.json`
+(segments/layout/hook) ou flags e re-renderize só aquele corte com `--only`.
+
+### 8. Entregar
+Resumo curto ao usuário: tabela com cada corte (arquivo, duração, score, por quê),
+caminho de `output/<id>/` e de `clips.md` (títulos, descrições, hashtags prontos para colar).
+Lembre de forma breve: só publicar conteúdo próprio ou com permissão do dono do canal.

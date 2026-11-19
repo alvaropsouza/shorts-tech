@@ -1,0 +1,7 @@
+﻿faster-whisper
+opencv-python
+numpy
+yt-dlp[default]
+nvidia-cublas-cu12
+nvidia-cudnn-cu12>=9,<10
+pillow

@@ -1,0 +1,6 @@
+.venv/
+work/
+output/
+models/
+fonts/
+__pycache__/
