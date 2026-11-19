@@ -17,10 +17,13 @@ Entrada do usuário: `$ARGUMENTS` (opcional: janela em dias, temas extras).
 .venv/Scripts/python.exe -u pipeline/discover.py                      # usa discover.json
 .venv/Scripts/python.exe -u pipeline/discover.py --days 7
 .venv/Scripts/python.exe -u pipeline/discover.py --query "teclado mecânico" --query "home office"
+.venv/Scripts/python.exe -u pipeline/discover.py --list-themes             # temas do config
+.venv/Scripts/python.exe -u pipeline/discover.py --theme tecnologia        # só esse(s) tema(s)
 ```
 Leva ~2 min (rode em background e aguarde a notificação). Defina `PYTHONUTF8=1`.
 Saída: `work/discover/<data>.md` (tabela) e `.json` (dados completos).
-Config em `discover.json` (raiz): buscas, canais monitorados com `permission`
+Config em `discover.json` (raiz): temas (`themes`: buscas + filtro de assunto de cada nicho/canal
+do usuário; cada vídeo do ranking traz `themes`), canais monitorados com `permission`
 (`sim` / `nao` / `?`), janela, mínimo de views, idiomas.
 
 ## 2. Ler e julgar

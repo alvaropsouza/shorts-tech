@@ -3,11 +3,18 @@
 Usage:
     python pipeline/discover.py                 # uses discover.json at project root
     python pipeline/discover.py --days 7 --top 30
+    python pipeline/discover.py --theme tecnologia --theme financas   # só esses temas
     python pipeline/discover.py --query "teclado mecânico" --query "home office"
+    python pipeline/discover.py --list-themes
+
+Themes (discover.json "themes"): each one has its own searches and topic filter, so one
+config serves several channels/niches. Without --theme, the themes with "on": true run.
+Each ranked video carries "themes" (which selected themes it matched); the ranking keeps
+the top N per theme so a busy niche doesn't crowd out the others.
 
 How it ranks (no API key, yt-dlp only):
-  1. Candidates from YouTube searches (config "queries", recent uploads only) and from
-     the latest uploads of monitored channels (config "channels").
+  1. Candidates from YouTube searches (each theme's "queries", recent uploads only) and
+     from the latest uploads of monitored channels (config "channels", by theme).
   2. Long videos only (>= min_duration): those are what yields cuts.
   3. Full metadata for each candidate (parallel): exact views, upload time, heatmap...
   4. heat = views per day since upload; outlier = views / median views of the
@@ -34,7 +41,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import BOT_CHECK, BOT_HELP, ROOT, WORK, fmt_ts, ydl_auth  # noqa: E402
+from common import (BOT_CHECK, BOT_HELP, ROOT, WORK, channel_themes, discover_themes,  # noqa: E402
+                    fmt_ts, ydl_auth)
 
 WORKERS = 3          # parallel metadata requests (more = faster, but YouTube blocks sooner)
 BOT_LIMIT = 3        # this many "not a bot" refusals → stop hammering and give up
@@ -93,6 +101,24 @@ TOPIC_CAPS_RE = re.compile(r"\b(I\.?A\.?s?|AI)\b")
 
 def is_tech(text: str) -> bool:
     return bool(TOPIC_RE.search(text) or TOPIC_CAPS_RE.search(text))
+
+
+def _fold(text: str) -> str:
+    import unicodedata
+
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+
+
+def theme_matcher(theme: dict):
+    """Topic filter of a theme: built-in tech regex, its keywords (accent-insensitive,
+    whole words), or nothing (the searches alone define the theme)."""
+    if theme.get("filter") == "tech":
+        return is_tech
+    kws = [_fold(k) for k in theme.get("keywords", []) if k.strip()]
+    if not kws:
+        return lambda text: True
+    rx = re.compile(r"\b(" + "|".join(re.escape(k) for k in kws) + r")\b")
+    return lambda text: bool(rx.search(_fold(text)))
 
 
 def log(msg: str) -> None:
@@ -192,8 +218,11 @@ def main() -> None:
     ap.add_argument("--config", default=str(CONFIG))
     ap.add_argument("--days", type=int, help="só vídeos publicados nos últimos N dias")
     ap.add_argument("--top", type=int, help="quantos mostrar no ranking")
-    ap.add_argument("--query", action="append", help="busca extra (pode repetir)")
+    ap.add_argument("--theme", action="append", help="id do tema (pode repetir); padrão: temas com \"on\"")
+    ap.add_argument("--query", action="append",
+                    help="busca avulsa (pode repetir): substitui as buscas configuradas, filtro do 1º tema")
     ap.add_argument("--no-channels", action="store_true")
+    ap.add_argument("--list-themes", action="store_true")
     a = ap.parse_args()
 
     cfg = json.loads(Path(a.config).read_text(encoding="utf-8"))
@@ -201,26 +230,51 @@ def main() -> None:
     top = a.top or cfg.get("top", 25)
     min_dur = cfg.get("min_duration", 600)
     per_query = cfg.get("per_query", 15)
-    queries = (a.query or []) + ([] if a.query else cfg.get("queries", []))
+    all_themes = discover_themes(cfg)
+    if a.list_themes:
+        for t in all_themes:
+            print(f"{t['id']:<20} {'on ' if t['on'] else 'off'} {t['name']}: {len(t['queries'])} buscas")
+        return
+    if a.theme:
+        unknown = set(a.theme) - {t["id"] for t in all_themes}
+        if unknown:
+            sys.exit(f"tema desconhecido: {', '.join(sorted(unknown))} (veja --list-themes)")
+        themes = [t for t in all_themes if t["id"] in a.theme]
+    else:
+        themes = [t for t in all_themes if t["on"]] or all_themes[:1]
+    if not themes:
+        sys.exit("nenhum tema configurado em discover.json")
+    if a.query:  # busca avulsa: no lugar das buscas configuradas, filtro do 1º tema
+        themes = [{**themes[0], "queries": a.query}]
+    tids = [t["id"] for t in themes]
+    match = {t["id"]: theme_matcher(t) for t in themes}
+    log(f"[temas] {', '.join(t['name'] for t in themes)}")
+    # (query, theme id): the same search text under two themes runs once
+    queries: dict[str, list[str]] = {}
+    for t in themes:
+        for q in t["queries"]:
+            queries.setdefault(q, []).append(t["id"])
     all_channels = cfg.get("channels", [])
     # "monitor": false = canal só com permissão anotada (pela galeria), sem varrer uploads
-    channels = [] if a.no_channels else [c for c in all_channels
-                                         if c.get("monitor", True) and c.get("url") and not c.get("block")]
+    channels = [] if a.no_channels else [
+        {**c, "_themes": [x for x in channel_themes(c, all_themes) if x in tids]}
+        for c in all_channels if c.get("monitor", True) and c.get("url") and not c.get("block")]
+    channels = [c for c in channels if c["_themes"]]
     # lista de bloqueio (galeria → "Bloquear canal"): nunca entram no ranking
-    blocked = [c for c in all_channels if c.get("block")]
-    bl_names = {c.get("name", "").strip().lower() for c in blocked if c.get("name")}
-    bl_ids = {c.get("channel_id") for c in blocked if c.get("channel_id")}
-    bl_urls = {c.get("url") for c in blocked if c.get("url")}
+    bl_chans = [c for c in all_channels if c.get("block")]
+    bl_names = {c.get("name", "").strip().lower() for c in bl_chans if c.get("name")}
+    bl_ids = {c.get("channel_id") for c in bl_chans if c.get("channel_id")}
+    bl_urls = {c.get("url") for c in bl_chans if c.get("url")}
     perm = {c.get("name", "").strip().lower(): c.get("permission", "?") for c in all_channels}
     t0 = time.time()
 
     # 1. candidates
     cands: dict[str, dict] = {}
-    for i, q in enumerate(queries, 1):
+    for i, (q, qt) in enumerate(queries.items(), 1):
         found = search(q, days, per_query)
         log(f"[busca {i}/{len(queries)}] '{q}': {len(found)} vídeos")
         for c in found:
-            cands.setdefault(c["id"], c)
+            cands.setdefault(c["id"], {**c, "themes": set()})["themes"].update(qt)
     medians: dict[str, float] = {}  # channel url/name -> median views of recent uploads
     for i, ch in enumerate(channels, 1):
         ups = channel_uploads(ch["url"], 15)
@@ -229,7 +283,8 @@ def main() -> None:
         if views:
             medians[ch["url"]] = statistics.median(views)
         for u in ups:
-            cands.setdefault(u["id"], {**u, "via": f"canal: {ch.get('name', '')}"})
+            cands.setdefault(u["id"], {**u, "via": f"canal: {ch.get('name', '')}", "themes": set()}
+                             )["themes"].update(ch["_themes"])
 
     long_ids = [k for k, c in cands.items() if (c.get("duration") or min_dur) >= min_dur]
     log(f"[candidatos] {len(cands)} únicos, {len(long_ids)} longos (≥ {min_dur // 60} min)")
@@ -240,6 +295,7 @@ def main() -> None:
         for n, d in enumerate(ex.map(details, long_ids), 1):
             if d:
                 d["via"] = cands[d["id"]].get("via", "")
+                d["_themes"] = cands[d["id"]]["themes"]
                 vids.append(d)
             if n % 10 == 0 or n == len(long_ids):
                 log(f"[detalhes] {n}/{len(long_ids)}")
@@ -254,15 +310,19 @@ def main() -> None:
     recent = [v for v in recent if v["channel"].strip().lower() not in bl_names
               and v.get("channel_id") not in bl_ids and v.get("channel_url") not in bl_urls]
     vids = [v for v in recent
-            if (v["language"] or "pt").lower().startswith(langs)
-            and v["views"] >= min_views and is_tech(v["_topic"])]
+            if (v["language"] or "pt").lower().startswith(langs) and v["views"] >= min_views]
+    for v in vids:  # each theme judges with its own topic filter
+        v["themes"] = [t for t in tids if t in v["_themes"] and match[t](v["_topic"])]
+    vids = [v for v in vids if v["themes"]]
     log(f"[recentes] {len(recent)} vídeos longos dos últimos {days} dias → "
-        f"{len(vids)} em {'/'.join(langs)}, tech, ≥ {_fmt_n(min_views)} views")
+        f"{len(vids)} em {'/'.join(langs)}, no tema, ≥ {_fmt_n(min_views)} views")
 
-    # 3. channel baselines for channels we don't monitor (top candidates only)
-    by_heat = sorted(vids, key=lambda v: v["views"] / max((now - v["timestamp"]) / 86400, .25),
-                     reverse=True)[: top * 2]
-    need = {v["channel_url"] for v in by_heat if v["channel_url"]} - set(medians)
+    # 3. channel baselines for channels we don't monitor (top candidates of each theme)
+    def _heat(v):
+        return v["views"] / max((now - v["timestamp"]) / 86400, .25)
+    by_heat = {v["id"]: v for t in tids
+               for v in sorted((v for v in vids if t in v["themes"]), key=_heat, reverse=True)[: top * 2]}
+    need = {v["channel_url"] for v in by_heat.values() if v["channel_url"]} - set(medians)
     if need:
         log(f"[baseline] média de {len(need)} canais...")
         with ThreadPoolExecutor(WORKERS) as ex:
@@ -276,9 +336,14 @@ def main() -> None:
             if v["channel"].lower() == ch.get("name", "").lower() and ch["url"] in medians:
                 medians.setdefault(v["channel_url"], medians[ch["url"]])
 
-    dev_penalty = float(cfg.get("dev_penalty", 8))
-    ranked = sorted((score(v, medians.get(v["channel_url"]), now, dev_penalty) for v in vids),
-                    key=lambda v: v["rank"], reverse=True)[:top]
+    pen = {t["id"]: float(t.get("dev_penalty", 0)) for t in themes}
+    scored = [score(v, medians.get(v["channel_url"]), now, max(pen[t] for t in v["themes"]))
+              for v in vids]
+    keep: dict[str, dict] = {}  # top N per theme, then one ranking
+    for t in tids:
+        for v in sorted((v for v in scored if t in v["themes"]), key=lambda v: v["rank"], reverse=True)[:top]:
+            keep[v["id"]] = v
+    ranked = sorted(keep.values(), key=lambda v: v["rank"], reverse=True)
 
     # 4. outputs
     OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -286,19 +351,23 @@ def main() -> None:
     for v in ranked:
         v.pop("_text", None)
         v.pop("_topic", None)
+        v.pop("_themes", None)
         v["permission"] = perm.get(v["channel"].strip().lower(), "?")
     (OUT_DIR / f"{stamp}.json").write_text(json.dumps(ranked, ensure_ascii=False, indent=1),
                                            encoding="utf-8")
     md = [f"# Descoberta — {datetime.now():%d/%m/%Y %H:%M}",
+          f"Temas: {', '.join(t['name'] for t in themes)}",
           f"Últimos {days} dias · vídeos ≥ {min_dur // 60} min · {len(vids)} analisados",
           "", "heat = views/dia · outlier = views ÷ mediana do canal (>1 = acima do normal) · "
           "perm = permissão de corte (config)", "",
-          "| # | Vídeo | Canal | Idade | Views | Heat/dia | Outlier | Likes% | Duração | Produto | Heatmap | Perm |",
-          "|---|---|---|---|---|---|---|---|---|---|---|---|"]
+          "| # | Vídeo | Canal | Tema | Idade | Views | Heat/dia | Outlier | Likes% | Duração | Produto | Heatmap | Perm |",
+          "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    tname = {t["id"]: t["name"] for t in themes}
     for i, v in enumerate(ranked, 1):
         title = v["title"].replace("|", "/").replace("[", "(").replace("]", ")")[:70]
         chan = v["channel"].replace("|", "/").strip()
-        md.append(f"| {i} | [{title}]({v['url']}) | {chan} | {v['age_days']}d | "
+        md.append(f"| {i} | [{title}]({v['url']}) | {chan} | "
+                  f"{', '.join(tname[t] for t in v['themes'])} | {v['age_days']}d | "
                   f"{_fmt_n(v['views'])} | {_fmt_n(v['heat'])} | {v['outlier'] or '-'} | "
                   f"{v['like_rate']} | {fmt_ts(v['duration'])} | "
                   f"{', '.join(v['product_hits'][:3]) or '-'} | {'sim' if v['heatmap'] else '-'} | "

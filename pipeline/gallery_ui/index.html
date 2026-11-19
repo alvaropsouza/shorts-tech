@@ -260,6 +260,24 @@ body:not([data-view=disc]) .disc{display:none}
 .chip{border:1px solid var(--steel);background:var(--paper);border-radius:99px;padding:4px 11px;font-size:13px;color:var(--steel-ink)}
 .chip[aria-pressed=true]{background:var(--film);border-color:var(--film);color:var(--paper)}
 .dfilters .legend{margin-left:auto;font-size:12px;color:var(--steel-ink)}
+.dfilters select{font:inherit;font-size:13px;background:var(--paper);border:1px solid var(--steel);border-radius:99px;padding:4px 8px;color:var(--steel-ink)}
+.dthemes{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:0 0 12px}
+.dthemes .lbl{font-size:13px;color:var(--steel-ink);margin-right:2px}
+.chip.theme[aria-pressed=true]::before{content:"✓ "}
+.tag.theme{background:#E8EEF8;color:#22406E}
+#themeDlg{width:min(560px,calc(100vw - 32px))}
+#themeDlg label.f{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}
+#themeDlg label.f small{font-weight:400;color:var(--steel-ink)}
+#themeDlg .field{border-color:var(--light)}
+#themeDlg textarea.field{min-height:120px}
+#themeDlg textarea#thP{min-height:150px;font-size:13px}
+#themeDlg form{max-height:72vh;overflow:auto}
+.addurl select,.mcard select.vth{font:inherit;font-size:13px;background:var(--paper);border:1px solid var(--steel);border-radius:3px;padding:6px}
+.mcard select.vth{padding:3px 4px;font-size:12px;max-width:170px}
+#themeDlg .chans{display:flex;flex-wrap:wrap;gap:4px 14px;max-height:140px;overflow:auto;font-size:13px}
+#themeDlg .chans label{display:flex;gap:5px;align-items:center}
+#themeDlg .check{display:flex;gap:6px;align-items:center;font-size:13px;margin-top:6px}
+#themeDlg .titems{max-height:30vh}
 .dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:18px}
 .vcard{background:var(--paper);border-radius:3px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 1px 0 rgba(140,150,161,.5),0 10px 26px -16px rgba(28,32,38,.35)}
 .vcard.dim{opacity:.55}
@@ -486,6 +504,7 @@ input.field.tags{font-size:14px;margin-top:6px}
 <section class="disc" id="disc" aria-label="Vídeos">
   <form class="addurl" id="addUrl" autocomplete="off">
     <input type="url" id="urlIn" placeholder="Cole um link do YouTube para preparar (vídeo, youtu.be, live…)" aria-label="Link do YouTube" required>
+    <select id="urlTheme" aria-label="Tema (canal) dos cortes" title="Os cortes seguem o perfil deste tema" hidden></select>
     <label title="Baixa em 720p: cerca de metade do tamanho e do tempo. Para Shorts 9:16 a perda é pequena."><input type="checkbox" id="q720"> 720p</label>
     <button class="btn ghost" value="prep" title="Só baixa e transcreve">Só preparar</button>
     <button class="btn" value="cut" title="Baixa, transcreve e o Claude escolhe e renderiza os cortes sozinho">Preparar e cortar</button>
@@ -512,7 +531,9 @@ input.field.tags{font-size:14px;margin-top:6px}
       <button class="btn" id="dRunBtn">Buscar agora</button>
     </div>
   </div>
+  <div class="dthemes" id="dThemes" role="group" aria-label="Temas da busca"></div>
   <div class="dfilters" role="group" aria-label="Filtros">
+    <select id="dTf" aria-label="Mostrar tema" hidden></select>
     <button class="chip" data-df="hideCut" aria-pressed="false">Esconder já cortados</button>
     <button class="chip" data-df="onlyOk" aria-pressed="false">Só com permissão</button>
     <button class="chip" data-df="product" aria-pressed="false">Com produto</button>
@@ -541,6 +562,31 @@ input.field.tags{font-size:14px;margin-top:6px}
   <p class="meta-sub">Vídeos destes canais não aparecem no Descobrir e as buscas não os consideram.</p>
   <ul class="titems" id="blList"></ul>
   <div class="actions"><form method="dialog"><button class="btn">Fechar</button></form></div>
+</dialog>
+
+<dialog id="themeDlg">
+  <h2 id="thTitle">Temas de busca</h2>
+  <div id="thList">
+    <p class="meta-sub">Cada tema tem suas próprias buscas no YouTube e seu filtro de assunto. Use um tema por canal ou nicho e escolha quais buscar no Descobrir.</p>
+    <ul class="titems" id="thItems"></ul>
+    <div class="actions"><button class="btn ghost" id="thNew">Novo tema</button><form method="dialog"><button class="btn">Fechar</button></form></div>
+  </div>
+  <form id="thForm" hidden>
+    <label class="f" for="thName">Nome</label>
+    <input class="field" id="thName" maxlength="60" placeholder="ex.: Finanças pessoais" required>
+    <label class="f" for="thQ">Buscas no YouTube <small>(uma por linha)</small></label>
+    <textarea class="field" id="thQ" placeholder="educação financeira podcast&#10;como investir&#10;renda extra"></textarea>
+    <label class="f" for="thK">Palavras do assunto <small>(separadas por vírgula; o vídeo precisa citar uma no título, tags ou descrição; vazio = sem filtro)</small></label>
+    <input class="field" id="thK" placeholder="investimento, dinheiro, finanças, bolsa">
+    <label class="check" id="thTechL"><input type="checkbox" id="thTech"> Usar o filtro embutido de tecnologia (quando não há palavras)</label>
+    <label class="f" for="thP">Perfil do canal para o /shorts <small>(público, tom, o que vira corte, o que evitar, produtos; vazio = perfil padrão de tecnologia da skill)</small></label>
+    <textarea class="field" id="thP" placeholder="Público: adultos 25–45 que querem organizar o dinheiro, sem jargão de mercado.&#10;Tom: direto, números concretos em R$, nada de promessa de ficar rico.&#10;Vira corte: erro comum com dinheiro, dica prática, história de quem quebrou ou virou o jogo.&#10;Evitar: recomendação de ativo específico, política partidária.&#10;Produtos: livros de finanças, planners, apps (só quando citados)."></textarea>
+    <label class="f" for="thH">Hashtags do canal <small>(entram em todo corte deste tema)</small></label>
+    <input class="field" id="thH" placeholder="#financas #dinheiro #educacaofinanceira">
+    <label class="f">Canais monitorados neste tema <small>(os uploads recentes entram na busca)</small></label>
+    <div class="chans" id="thCh"></div>
+    <div class="actions"><button type="button" class="btn ghost" id="thBack">Voltar</button><button class="btn go" id="thSave">Salvar tema</button></div>
+  </form>
 </dialog>
 
 <dialog id="logDlg">
@@ -1335,7 +1381,16 @@ $('#homeLink').onclick = e => { e.preventDefault(); goHome(); };
 
 let MSORT = 'todo';
 try { MSORT = localStorage.getItem('shorts-msort') || 'todo'; } catch {}
+function renderUrlTheme() {
+  const sel = $('#urlTheme'), ids = allThemes().map(t => t.id);
+  let cur = sel.value; try { cur = cur || localStorage.getItem('shorts-url-theme') || ''; } catch {}
+  if (!ids.includes(cur)) cur = ids[0] || '';
+  sel.hidden = !multiTheme();
+  sel.innerHTML = themeOpts(cur);
+}
+$('#urlTheme').onchange = e => { try { localStorage.setItem('shorts-url-theme', e.target.value); } catch {} };
 function renderHome() {
+  renderUrlTheme();
   const cut = S.data.filter(s => s.clips.length);
   const prepared = ((D.data && D.data.prepared) || []).filter(p => !cut.some(s => s.id === p.id));
   $('#mine').hidden = !cut.length && !prepared.length;
@@ -1359,7 +1414,7 @@ function cutCard(s) {
     : apr ? `<button class="btn go" data-m="open">Publicar ${apr}</button>` : '<button class="btn ghost" data-m="open">Ver cortes</button>';
   return `<div class="mcard${!rev && !apr ? ' done' : ''}" data-src="${esc(s.id)}">
     ${thumbImg(s.id)}
-    <span class="bd"><span class="t" title="${esc(s.title)}">${esc(s.title)}</span><span class="ch">${esc(s.channel)} · ${s.clips.length} ${s.clips.length > 1 ? 'cortes' : 'corte'}</span>
+    <span class="bd"><span class="t" title="${esc(s.title)}">${esc(s.title)}</span><span class="ch">${esc(s.channel)} · ${s.clips.length} ${s.clips.length > 1 ? 'cortes' : 'corte'}${multiTheme() && s.theme ? ' · ' + esc(themeName(s.theme)) : ''}</span>
       <span class="st">${rev ? `<span class="rev"><b>${rev}</b>a revisar</span>` : ''}${apr ? `<span><b>${apr}</b>prontos</span>` : ''}${n('publicado') ? `<span><b>${n('publicado')}</b>publicados</span>` : ''}</span>
       <span class="acts">${main}<button class="linkbtn" data-m="del">Excluir</button></span></span></div>`;
 }
@@ -1373,7 +1428,7 @@ function readyCard(p) {
     ${thumbImg(p.id)}
     <span class="bd"><span class="t" title="${esc(p.title)}">${esc(p.title)}</span><span class="ch">${esc(p.channel)}${p.channel ? ' · ' : ''}${p.duration ? fmtLen(p.duration) + ' · ' : ''}${what}</span>
       ${j ? vstate({...p, cuts: 0, job: j}) : ''}
-      <span class="acts">${acts}${p.report && !busy ? '<button class="linkbtn" data-m="report">relatório do Claude</button>' : ''}<a class="ext" href="${esc(p.url)}" target="_blank" rel="noopener">YouTube ↗</a>${busy ? '' : '<button class="linkbtn" data-m="del">Excluir</button>'}</span></span></div>`;
+      <span class="acts">${multiTheme() && !busy ? `<select class="vth" data-vth aria-label="Tema (canal) dos cortes" title="Os cortes seguem o perfil deste tema">${themeOpts(pickTheme(p))}</select>` : ''}${acts}${p.report && !busy ? '<button class="linkbtn" data-m="report">relatório do Claude</button>' : ''}<a class="ext" href="${esc(p.url)}" target="_blank" rel="noopener">YouTube ↗</a>${busy ? '' : '<button class="linkbtn" data-m="del">Excluir</button>'}</span></span></div>`;
 }
 $('#mGrid').addEventListener('click', async e => {
   const b = e.target.closest('[data-m],[data-va]'); if (!b) return;
@@ -1390,13 +1445,19 @@ $('#mGrid').addEventListener('click', async e => {
   else if (m === 'report') openReport(id, p ? p.title : id);
   else {
     try {
-      if (m === 'gen') { askNotify(); await api('/api/shorts/run', {id}); toast('O Claude está escolhendo os cortes. Aviso quando acabar.'); }
+      if (m === 'gen') { askNotify(); await api('/api/shorts/run', {id, theme: p ? pickTheme(p) : null}); toast('O Claude está escolhendo os cortes. Aviso quando acabar.'); }
       else if (m === 'cancel' && p && p.job) await api('/api/jobs/cancel', {key: p.job.key});
       else if (m === 'retry' && p && p.job) await api('/api/jobs/retry', {key: p.job.key});
       else if (m === 'reprep') { askNotify(); await api('/api/prepare', {id, title: p && p.title, max_height: Q720() ? 720 : null}); toast('Preparo iniciado'); }
     } catch (err) { return fail('Não deu', err); }
     loadDisc(); kickPoll();
   }
+});
+$('#mGrid').addEventListener('change', async e => {
+  const sel = e.target.closest('[data-vth]'); if (!sel) return;
+  const id = sel.closest('.mcard').dataset.ready, p = ((D.data && D.data.prepared) || []).find(x => x.id === id);
+  try { await api('/api/video/theme', {id, theme: sel.value}); if (p) p.theme = sel.value; toast('Os cortes deste vídeo vão seguir o tema ' + themeName(sel.value)); }
+  catch (err) { fail('Não deu para trocar o tema', err); }
 });
 async function openReport(id, title) {
   try { const r = await api('/api/report?id=' + encodeURIComponent(id)); clearTimeout(logTimer);
@@ -1407,7 +1468,7 @@ async function openReport(id, title) {
 $('#mSort').onchange = e => { MSORT = e.target.value; try { localStorage.setItem('shorts-msort', MSORT); } catch {} renderHome(); };
 
 /* ---------- descobrir ---------- */
-const D = {data: null, f: {hideCut: false, onlyOk: false, product: false, showHidden: false}, timer: null};
+const D = {data: null, f: {hideCut: false, onlyOk: false, product: false, showHidden: false, theme: ''}, timer: null, sel: null};
 try { Object.assign(D.f, JSON.parse(localStorage.getItem('shorts-disc-f') || '{}')); } catch {}
 const fmtN = n => n >= 1e6 ? (n / 1e6).toLocaleString('pt-BR', {maximumFractionDigits: 1}) + ' mi'
   : n >= 1e3 ? Math.round(n / 1e3).toLocaleString('pt-BR') + ' mil' : String(Math.round(n || 0));
@@ -1459,6 +1520,7 @@ function schedulePoll() {
 function discVisible() {
   const f = D.f;
   return D.data.items.filter(v => (f.showHidden || !v.hidden) && (!f.hideCut || !v.cuts)
+    && (!f.theme || (v.themes || []).includes(f.theme))
     && (!f.onlyOk || v.permission === 'sim') && (!f.product || (v.product_hits || []).length));
 }
 
@@ -1473,6 +1535,7 @@ function renderDisc() {
   const ci = cookieInfo(d.health && d.health.cookies), ck = $('#dCk');
   ck.hidden = !ci;
   if (ci) { ck.className = 'ckchip ' + ci.cls; ck.textContent = ci.text; ck.title = ci.long; $('#ckState').textContent = ci.long; }
+  renderThemes();
   if (!$('#dDays').dataset.set) { $('#dDays').value = String(d.days || 14); if (!$('#dDays').value) $('#dDays').value = '14'; $('#dDays').dataset.set = 1; }
   const j = d.job, busy = running(j);
   $('#dRunBtn').disabled = busy; $('#dRunBtn').textContent = busy ? 'Buscando…' : 'Buscar agora';
@@ -1486,11 +1549,98 @@ function renderDisc() {
 
   const list = discVisible(), grid = $('#dGrid');
   if (!d.items.length) {
-    grid.innerHTML = '<p class="empty-note">Nenhuma busca feita ainda. Clique em <b>Buscar agora</b>: leva uns minutos (procura nos termos e canais do discover.json).</p>'; return;
+    grid.innerHTML = '<p class="empty-note">Nenhuma busca feita ainda. Clique em <b>Buscar agora</b>: leva uns minutos (procura nas buscas e canais dos temas marcados).</p>'; return;
   }
   if (!list.length) { grid.innerHTML = '<p class="empty-note">Nenhum vídeo com esses filtros.</p>'; return; }
   grid.innerHTML = list.map(v => card(v, d.items.indexOf(v) + 1)).join('');
 }
+
+const allThemes = () => (D.data && D.data.themes) || [];
+const multiTheme = () => allThemes().length > 1;
+// tema para o qual o vídeo será cortado: o já escolhido, o filtro ativo, ou o 1º tema que achou o vídeo
+const pickTheme = v => v.vtheme || v.theme || (D.f.theme && (v.themes || []).includes(D.f.theme) ? D.f.theme : (v.themes || [])[0]) || (allThemes()[0] || {}).id;
+const themeOpts = sel => allThemes().map(t => `<option value="${esc(t.id)}"${t.id === sel ? ' selected' : ''}>${esc(t.name)}</option>`).join('');
+const themeName = id => ((D.data && D.data.themes || []).find(t => t.id === id) || {}).name || id;
+function renderThemes() {
+  const d = D.data, ts = d.themes || [], busy = running(d.job);
+  const ids = ts.map(t => t.id);
+  if (!D.sel) D.sel = ts.filter(t => t.on).map(t => t.id);
+  D.sel = D.sel.filter(id => ids.includes(id));
+  if (!D.sel.length && ts.length) D.sel = [ts[0].id];
+  $('#dThemes').innerHTML = '<span class="lbl">Buscar em:</span>' + ts.map(t =>
+    `<button class="chip theme" data-th="${esc(t.id)}" aria-pressed="${D.sel.includes(t.id)}"${busy ? ' disabled' : ''}
+      title="${esc(t.queries.length + ' buscas' + (t.channels.length ? ' · ' + t.channels.length + ' canais' : '') + ': ' + t.queries.join(', '))}">${esc(t.name)}</button>`).join('')
+    + '<button class="linkbtn" id="dThEdit">editar temas</button>';
+  // filtro de resultado: só quando a busca mostrada tem mais de um tema
+  const inRun = [...new Set(d.items.flatMap(v => v.themes || []))];
+  const tf = $('#dTf');
+  if (D.f.theme && !inRun.includes(D.f.theme)) D.f.theme = '';
+  tf.hidden = inRun.length < 2;
+  tf.innerHTML = '<option value="">Todos os temas</option>' + inRun.map(id => `<option value="${esc(id)}"${id === D.f.theme ? ' selected' : ''}>${esc(themeName(id))}</option>`).join('');
+}
+$('#dThemes').addEventListener('click', e => {
+  if (e.target.closest('#dThEdit')) return openThemes();
+  const b = e.target.closest('[data-th]'); if (!b) return;
+  const id = b.dataset.th;
+  if (D.sel.includes(id)) { if (D.sel.length === 1) return toast('Escolha pelo menos um tema'); D.sel = D.sel.filter(x => x !== id); }
+  else D.sel.push(id);
+  renderThemes();
+});
+$('#dTf').onchange = e => { D.f.theme = e.target.value; try { localStorage.setItem('shorts-disc-f', JSON.stringify(D.f)); } catch {} renderDisc(); };
+
+const TH = {edit: null};
+function openThemes() { showThemeList(); if (!$('#themeDlg').open) $('#themeDlg').showModal(); }
+function showThemeList() {
+  const ts = (D.data && D.data.themes) || [];
+  $('#thTitle').textContent = 'Temas de busca'; $('#thList').hidden = false; $('#thForm').hidden = true;
+  $('#thItems').innerHTML = ts.map(t => `<li><div class="info"><b>${esc(t.name)}</b><span>${t.queries.length} buscas · ${t.keywords.length ? 'filtro: ' + esc(t.keywords.slice(0, 4).join(', ')) + (t.keywords.length > 4 ? '…' : '') : t.filter === 'tech' ? 'filtro embutido de tecnologia' : 'sem filtro'}${t.channels.length ? ' · ' + t.channels.length + ' canais' : ''} · ${t.profile ? 'com perfil' : 'perfil padrão'}</span></div>
+    <button class="btn ghost" data-te="${esc(t.id)}">Editar</button>${ts.length > 1 ? `<button class="linkbtn" data-td="${esc(t.id)}">apagar</button>` : ''}</li>`).join('');
+}
+function showThemeForm(t) {
+  TH.edit = t ? t.id : null;
+  $('#thTitle').textContent = t ? 'Editar tema' : 'Novo tema';
+  $('#thList').hidden = true; $('#thForm').hidden = false;
+  $('#thName').value = t ? t.name : '';
+  $('#thQ').value = t ? t.queries.join('\n') : '';
+  $('#thK').value = t ? t.keywords.join(', ') : '';
+  $('#thTech').checked = !!(t && t.filter === 'tech');
+  $('#thP').value = (t && t.profile) || '';
+  $('#thH').value = ((t && t.hashtags) || []).join(' ');
+  const own = new Set(t ? t.channels : []);
+  const chs = (D.data && D.data.channels) || [];
+  $('#thCh').innerHTML = chs.length ? chs.map(n => `<label><input type="checkbox" value="${esc(n)}"${own.has(n) ? ' checked' : ''}> ${esc(n)}</label>`).join('')
+    : '<span class="meta-sub">Nenhum canal com endereço em discover.json.</span>';
+  $('#thName').focus();
+}
+$('#thNew').onclick = () => showThemeForm(null);
+$('#thBack').onclick = showThemeList;
+$('#thItems').addEventListener('click', async e => {
+  const ed = e.target.closest('[data-te]'), del = e.target.closest('[data-td]');
+  const ts = D.data.themes || [];
+  if (ed) return showThemeForm(ts.find(t => t.id === ed.dataset.te));
+  if (del) {
+    const t = ts.find(x => x.id === del.dataset.td);
+    $('#themeDlg').close();
+    const ok = await confirmBox({title: `Apagar o tema ${t.name}?`, body: 'As buscas deste tema saem do discover.json. Buscas já feitas continuam na lista.', ok: 'Apagar'});
+    if (ok) { try { D.data.themes = (await api('/api/themes/delete', {id: t.id})).themes; toast('Tema apagado'); renderThemes(); renderHome(); } catch (err) { fail('Não deu para apagar', err); } }
+    openThemes();
+  }
+});
+$('#thForm').onsubmit = async e => {
+  e.preventDefault();
+  const body = {id: TH.edit, name: $('#thName').value.trim(),
+    queries: $('#thQ').value.split('\n').map(x => x.trim()).filter(Boolean),
+    keywords: $('#thK').value.split(',').map(x => x.trim()).filter(Boolean),
+    tech_filter: $('#thTech').checked, profile: $('#thP').value, hashtags: $('#thH').value,
+    channels: [...$('#thCh').querySelectorAll('input:checked')].map(i => i.value)};
+  try {
+    const r = await api('/api/themes/save', body);
+    D.data.themes = r.themes;
+    if (!TH.edit && D.sel && !D.sel.includes(r.id)) D.sel.push(r.id);
+    toast(TH.edit ? 'Tema salvo' : 'Tema criado e marcado para a próxima busca');
+    renderThemes(); renderHome(); showThemeList();
+  } catch (err) { fail('Não deu para salvar', err); }
+};
 
 function shortsState(v, j) {
   if (j.status === 'queued') return '<div class="vstate">Na fila para gerar cortes (espera a GPU)…</div>';
@@ -1546,7 +1696,8 @@ function card(v, rank) {
         <div><b>${fmtN(v.heat)}</b><span>/dia</span></div>
         <div class="${out >= 3 ? 'up' : ''}"><b>${out ? (out >= 10 ? Math.round(out) : out.toLocaleString('pt-BR', {maximumFractionDigits: 1})) + '×' : '–'}</b><span>× canal</span></div>
       </div>
-      <div class="tags">${v.dev ? '<span class="tag via" title="Voltado para quem programa: perde posição no ranking">público dev</span>' : ''}${(v.product_hits || []).slice(0, 4).map(h => `<span class="tag">produto: ${esc(h)}</span>`).join('')}${v.via ? `<span class="tag via">${esc(v.via)}</span>` : ''}</div>
+      <div class="tags">${multiTheme() ? (v.vtheme ? `<span class="tag theme" title="Cortes deste vídeo seguem o perfil deste tema">para: ${esc(themeName(v.vtheme))}</span>`
+        : (v.themes || []).map(t => `<span class="tag theme">${esc(themeName(t))}</span>`).join('')) : ''}${v.dev ? '<span class="tag via" title="Voltado para quem programa: perde posição no ranking">público dev</span>' : ''}${(v.product_hits || []).slice(0, 4).map(h => `<span class="tag">produto: ${esc(h)}</span>`).join('')}${v.via ? `<span class="tag via">${esc(v.via)}</span>` : ''}</div>
       ${vstate(v)}
       <div class="vacts">
         ${prep ? `<button class="btn ghost" data-va="cancel">${v.job.kind === 'shorts' ? 'Cancelar geração' : 'Cancelar preparo'}</button>`
@@ -1570,9 +1721,10 @@ $('#dGrid').addEventListener('click', async e => {
     if (a === 'prep' || a === 'prepcut' || a === 'gen') {
       if (v.permission === 'nao' && !(await confirmBox({title: 'Canal não autoriza cortes', body: `${v.channel} está marcado como "não autoriza". Continuar mesmo assim?`, ok: 'Continuar'}))) return;
       askNotify();
-      if (a === 'gen') { await api('/api/shorts/run', {id}); toast('O Claude está escolhendo os cortes. Aviso quando acabar.'); }
+      const theme = pickTheme(v);
+      if (a === 'gen') { await api('/api/shorts/run', {id, theme}); toast('O Claude está escolhendo os cortes. Aviso quando acabar.'); }
       else {
-        await api('/api/prepare', {id, title: v.title, max_height: Q720() ? 720 : null, then_shorts: a === 'prepcut'});
+        await api('/api/prepare', {id, title: v.title, max_height: Q720() ? 720 : null, then_shorts: a === 'prepcut', theme});
         toast(a === 'prepcut' ? 'Preparando; depois o Claude gera os cortes' : `Preparo${Q720() ? ' em 720p' : ''} iniciado`);
       }
       kickPoll();
@@ -1600,7 +1752,7 @@ document.querySelectorAll('.chip[data-df]').forEach(b => b.onclick = () => {
 });
 $('#dRun').onchange = e => { D.keepRun = e.target.value !== D.data.runs[0]; loadDisc(e.target.value); };
 $('#dRunBtn').onclick = async () => {
-  try { await api('/api/discover/run', {days: +$('#dDays').value}); D.keepRun = false; toast('Buscando vídeos em alta: leva uns minutos'); }
+  try { await api('/api/discover/run', {days: +$('#dDays').value, themes: D.sel}); D.keepRun = false; toast('Buscando vídeos em alta: leva uns minutos'); }
   catch (e) { return fail('Não deu para buscar', e); }
   loadDisc();
 };
@@ -1647,7 +1799,7 @@ $('#addUrl').addEventListener('submit', async e => {
   if (!url) return;
   askNotify();
   try {
-    await api('/api/prepare', {url, max_height: Q720() ? 720 : null, then_shorts: cut});
+    await api('/api/prepare', {url, max_height: Q720() ? 720 : null, then_shorts: cut, theme: $('#urlTheme').value || null});
     $('#urlIn').value = '';
     toast(cut ? 'Preparando; depois o Claude gera os cortes. Aviso quando acabar.' : 'Preparo iniciado');
   } catch (err) { return fail('Não deu', err); }

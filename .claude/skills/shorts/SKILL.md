@@ -14,7 +14,22 @@ A quantidade de cortes você decide pelo conteúdo (ver passo 3).
 
 Python do projeto: `.venv/Scripts/python.exe` (Windows). Rode tudo a partir da raiz do projeto.
 
-## Canal: tech e produtividade, monetizado por afiliados
+## Tema do vídeo (canal de destino) — leia antes de escolher
+O usuário pode ter vários canais; cada um é um **tema** em `discover.json` → `"themes"`.
+- Se existir `work/<id>/theme.json` (a galeria grava; o prompt cita o tema), leia-o:
+  `{"id", "name", "profile", "hashtags"}`.
+- Se o usuário indicar o tema nos argumentos (`tema: <id ou nome>`), ache-o em
+  `discover.json` e grave `work/<id>/theme.json` com esses campos.
+- **`profile` preenchido manda**: público, tom, o que vira corte, o que evitar e a política
+  de produtos dele **substituem** a seção "Canal" abaixo (e os exemplos de tema/hashtag de
+  "Público"). Inclua as `hashtags` do tema em todo corte (+ `#shorts`, até 5 no total).
+- Sem `theme.json`, sem `profile`, ou tema `tecnologia`: use a seção "Canal" abaixo (padrão).
+- Continuam valendo para qualquer tema: rubrica do passo 3, duração, lapidação, PT-BR natural,
+  hook_text `null`, música, render e QA. Se o perfil não fala de produtos, `kind` = `conteudo`
+  e `products` só com ligação honesta e óbvia.
+- No resumo final, diga qual tema/perfil você seguiu.
+
+## Canal (padrão / tema tecnologia): tech e produtividade, monetizado por afiliados
 Objetivo nº 1 é **monetizar** via programa de afiliados do YouTube Shopping (Shopee /
 Mercado Livre): marcar produtos no Short e ganhar comissão por venda. Mas canal que só
 fala de produto não cresce — o conteúdo é o que traz público. Então o mix é:

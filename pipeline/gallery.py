@@ -38,7 +38,8 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from collections import deque  # noqa: E402
 
-from common import COOKIES_FILE, OUTPUT, ROOT, WORK, cookies_status  # noqa: E402
+from common import (COOKIES_FILE, OUTPUT, ROOT, WORK, channel_themes, cookies_status,  # noqa: E402
+                    discover_themes, slug, video_theme_id, write_video_theme)
 
 UI = Path(__file__).resolve().parent / "gallery_ui"
 TRASH = OUTPUT / ".lixeira"
@@ -157,7 +158,7 @@ def collect() -> list[dict]:
         channel = info.get("channel") or info.get("uploader") or ""
         work = WORK / vid
         sources.append({
-            "id": vid, "title": info.get("title") or vid, "channel": channel,
+            "id": vid, "title": info.get("title") or vid, "channel": channel, "theme": video_theme_id(vid),
             "url": info.get("webpage_url") or f"https://www.youtube.com/watch?v={vid}",
             "permission": perm.get(channel.strip().lower(), "?"),
             "output_bytes": _size(out_dir),
@@ -885,11 +886,26 @@ def auto_thumbs(vid: str, out_dir: Path, missing: list[str]) -> None:
         pass
 
 
-def discover_run(days=None) -> dict:
+def discover_run(days=None, themes=None) -> dict:
     cmd = [PY, str(PIPE / "discover.py")]
     if days:
         cmd += ["--days", str(int(days))]
-    return _add_job(Job("discover", "discover", cmd, "Buscar vídeos em alta"))
+    title = "Buscar vídeos em alta"
+    if themes is not None:
+        cfg = _channels_cfg()
+        all_t = discover_themes(cfg)
+        pick = [t for t in all_t if t["id"] in set(map(str, themes))]
+        if not pick:
+            raise ApiError("escolha pelo menos um tema")
+        for t in all_t:  # a seleção vira o padrão (também para o discover.py na linha de comando)
+            t["on"] = t in pick
+        cfg["themes"] = all_t
+        cfg.pop("queries", None)
+        _save_cfg(cfg)
+        for t in pick:
+            cmd += ["--theme", t["id"]]
+        title += ": " + ", ".join(t["name"] for t in pick)
+    return _add_job(Job("discover", "discover", cmd, title))
 
 
 URL_ID_RE = re.compile(r"(?:[?&]v=|youtu\.be/|/shorts/|/live/|/embed/|/v/)([A-Za-z0-9_-]{11})")
@@ -917,8 +933,30 @@ def _after_prepare(job: Job) -> None:
             job.lines.append(f"Não deu para gerar os cortes: {e}")
 
 
-def prepare_run(vid=None, title="", max_height=None, url=None, then_shorts=False) -> dict:
+def _theme(tid) -> dict | None:
+    if not tid:
+        return None
+    t = next((x for x in discover_themes(_channels_cfg()) if x["id"] == tid), None)
+    if t is None:
+        raise ApiError(f"tema desconhecido: {tid}")
+    return t
+
+
+def set_video_theme(vid, tid) -> dict:
+    """Which theme (= target channel) this video is cut for; /shorts follows its profile."""
+    vid = parse_vid(vid)
+    t = _theme(tid)
+    if t is None:
+        (WORK / vid / "theme.json").unlink(missing_ok=True)
+    else:
+        write_video_theme(vid, t)
+    return {"ok": True}
+
+
+def prepare_run(vid=None, title="", max_height=None, url=None, then_shorts=False, theme=None) -> dict:
     vid = parse_vid(url if url else vid)
+    if theme:
+        set_video_theme(vid, theme)
     if (WORK / vid / "words.json").exists():  # already prepared: nothing to download
         if then_shorts:
             return shorts_run(vid)
@@ -1012,7 +1050,13 @@ def shorts_parse(job: Job, line: str) -> list[str]:
 
 def shorts_job(vid: str) -> Job:
     claude = shutil.which("claude") or shutil.which("claude.exe") or "claude"
-    cmd = [claude, "-p", f"/shorts https://www.youtube.com/watch?v={vid}",
+    prompt = f"/shorts https://www.youtube.com/watch?v={vid}"
+    tid = video_theme_id(vid)
+    t = next((x for x in discover_themes(_channels_cfg()) if x["id"] == tid), None) if tid else None
+    if t:  # perfil atual do tema (pode ter sido editado depois do preparo)
+        write_video_theme(vid, t)
+        prompt += f" (tema: {t['name']}; perfil do canal em work/{vid}/theme.json)"
+    cmd = [claude, "-p", prompt,
            "--output-format", "stream-json", "--verbose",
            "--permission-mode", "dontAsk", "--allowedTools", SHORTS_TOOLS,
            "--append-system-prompt", SHORTS_NOTE]
@@ -1021,8 +1065,10 @@ def shorts_job(vid: str) -> Job:
                logfile=WORK / vid / "shorts.jsonl", parse=shorts_parse, meta={"vid": vid})
 
 
-def shorts_run(vid) -> dict:
+def shorts_run(vid, theme=None) -> dict:
     vid = parse_vid(vid)
+    if theme:
+        set_video_theme(vid, theme)
     if not (shutil.which("claude") or shutil.which("claude.exe")):
         raise ApiError("não achei o Claude Code (comando claude) no PATH desta máquina")
     if _load(OUTPUT / vid / "results.json", {}):
@@ -1180,6 +1226,97 @@ def _save_cfg(cfg: dict) -> None:
     DISCOVER_CFG.write_text(txt, encoding="utf-8")
 
 
+def _monitorable(cfg: dict) -> list[dict]:
+    """Channels that can be crawled for a theme: known url and not blacklisted."""
+    return [c for c in cfg.get("channels", []) if c.get("url") and not c.get("block")]
+
+
+def themes_data(cfg: dict | None = None) -> list[dict]:
+    cfg = cfg or _channels_cfg()
+    themes = discover_themes(cfg)
+    mon = [c for c in _monitorable(cfg) if c.get("monitor", True)]
+    for t in themes:
+        t["channels"] = [c["name"] for c in mon if t["id"] in channel_themes(c, themes)]
+    return themes
+
+
+def theme_save(d: dict) -> dict:
+    """Create or edit a theme: name, searches, topic keywords and monitored channels."""
+    name = str(d.get("name") or "").strip()
+    queries = [q.strip() for q in d.get("queries") or [] if str(q).strip()]
+    keywords = [k.strip() for k in d.get("keywords") or [] if str(k).strip()]
+    if not name:
+        raise ApiError("dê um nome ao tema")
+    if not queries:
+        raise ApiError("o tema precisa de pelo menos uma busca")
+    cfg = _channels_cfg()
+    themes = discover_themes(cfg)
+    tid = str(d.get("id") or "")
+    t = next((x for x in themes if x["id"] == tid), None)
+    if t is None:
+        tid, n = slug(name), 2
+        base = tid
+        while any(x["id"] == tid for x in themes):
+            tid, n = f"{base}-{n}", n + 1
+        t = {"id": tid, "on": True}
+        themes.append(t)
+    tags = [("#" + h.strip().lstrip("#")) for h in str(d.get("hashtags") or "").replace(",", " ").split() if h.strip("# ")]
+    t.update(name=name, queries=queries, keywords=keywords,
+             profile=str(d.get("profile") or "").strip(), hashtags=tags)
+    if not t["profile"]:
+        t.pop("profile")
+    if not tags:
+        t.pop("hashtags")
+    if keywords:
+        t.pop("filter", None)  # palavras próprias substituem o filtro embutido de tecnologia
+    elif d.get("tech_filter"):
+        t["filter"] = "tech"
+    else:
+        t.pop("filter", None)
+    if "channels" in d:
+        want = {_norm(c) for c in d.get("channels") or []}
+        for c in _monitorable(cfg):
+            # fixa os temas de quem é monitorado (o padrão "1º tema" mudaria ao reordenar)
+            own = channel_themes(c, themes) if c.get("monitor", True) else []
+            own = [x for x in own if x != tid] + ([tid] if _norm(c.get("name")) in want else [])
+            if own:
+                c["themes"] = own
+                c.pop("monitor", None)
+            else:
+                c.pop("themes", None)
+                c["monitor"] = False
+    cfg["themes"] = themes
+    cfg.pop("queries", None)
+    cfg.pop("dev_penalty", None)
+    _save_cfg(cfg)
+    return {"ok": True, "id": tid, "themes": themes_data()}
+
+
+def theme_delete(tid) -> dict:
+    cfg = _channels_cfg()
+    themes = discover_themes(cfg)
+    if not any(t["id"] == tid for t in themes):
+        raise ApiError("tema não encontrado")
+    if len(themes) == 1:
+        raise ApiError("é o único tema: crie outro antes de apagar este")
+    rest = [t for t in themes if t["id"] != tid]
+    for c in _monitorable(cfg):
+        if c.get("monitor", True):
+            own = [x for x in channel_themes(c, themes) if x != tid]
+            if own:
+                c["themes"] = own
+            else:
+                c.pop("themes", None)
+                c["monitor"] = False
+    if not any(t["on"] for t in rest):
+        rest[0]["on"] = True
+    cfg["themes"] = rest
+    cfg.pop("queries", None)
+    cfg.pop("dev_penalty", None)
+    _save_cfg(cfg)
+    return {"ok": True, "themes": themes_data()}
+
+
 def discover_data(run=None) -> dict:
     runs = sorted((p.stem for p in DISCOVER_DIR.glob("*.json") if p.name != HIDDEN.name), reverse=True)
     stamp = run if run in runs else (runs[0] if runs else None)
@@ -1188,12 +1325,16 @@ def discover_data(run=None) -> dict:
     perm = {c.get("name", "").strip().lower(): c.get("permission", "?") for c in _channels_cfg().get("channels", [])}
     blocked = blocked_channels()
     items = [v for v in items if not _is_blocked(v, blocked)]
+    cfg = _channels_cfg()
+    themes = themes_data(cfg)
     for v in items:
         vid = v.get("id", "")
+        v["themes"] = v.get("themes") or [themes[0]["id"]]  # buscas antigas: um tema só (tech)
         wd, od = WORK / vid, OUTPUT / vid
         v["channel"] = (v.get("channel") or "").strip()
         v["permission"] = perm.get(v["channel"].lower(), "?")
         v["hidden"] = vid in hidden
+        v["vtheme"] = video_theme_id(vid)
         v["prepared"] = (wd / "words.json").exists()
         v["started"] = wd.is_dir() and not v["prepared"]
         v["cuts"] = len(_load(od / "results.json", {})) if od.is_dir() else 0
@@ -1202,7 +1343,8 @@ def discover_data(run=None) -> dict:
     _wake_on_new_cookies()
     d = JOBS.get("discover")
     return {"health": health(), "prepared": prepared_sources(), "blocked": [c.get("name") for c in blocked], "runs": runs, "stamp": stamp, "items": items, "job": d.summary(tail=1) if d else None,
-            "days": _channels_cfg().get("days", 14)}
+            "days": cfg.get("days", 14), "themes": themes,
+            "channels": sorted(c["name"] for c in _monitorable(cfg) if c.get("name"))}
 
 
 def _latest_job(vid: str) -> Job | None:
@@ -1236,7 +1378,7 @@ def prepared_sources() -> list[dict]:
                     "prepared_at": words.stat().st_mtime if words.exists() else (job.started or time.time()),
                     "work_bytes": _size(wd) if wd.is_dir() else 0,
                     "job": job.summary() if job else None,
-                    "report": (wd / "shorts_report.md").exists(),
+                    "report": (wd / "shorts_report.md").exists(), "theme": video_theme_id(vid),
                     "url": info.get("webpage_url") or f"https://www.youtube.com/watch?v={vid}"})
     return sorted(out, key=lambda v: -v["prepared_at"])
 
@@ -1377,7 +1519,8 @@ POST_ROUTES = {
     "/api/meta": lambda d: set_meta(d["source"], d["clip"], d.get("title"), d.get("description"), d.get("hashtags")),
     "/api/trim": lambda d: trim_save(d["source"], d["clip"], d["segments"]),
     "/api/rerender": lambda d: rerender(d["source"], d["clip"]),
-    "/api/shorts/run": lambda d: shorts_run(d["id"]),
+    "/api/shorts/run": lambda d: shorts_run(d["id"], d.get("theme")),
+    "/api/video/theme": lambda d: set_video_theme(d["id"], d.get("theme")),
     "/api/status": lambda d: set_status(d["source"], d["clip"], d["status"]),
     "/api/kind": lambda d: set_kind(d["source"], d["clip"], d["kind"]),
     "/api/delete": lambda d: delete(d["source"], d.get("clip")),
@@ -1386,12 +1529,14 @@ POST_ROUTES = {
     "/api/delete-work": lambda d: delete_work(d["source"]),
     "/api/delete-video": lambda d: delete_video(d["source"]),
     "/api/block": lambda d: set_block(d["channel"], d.get("blocked", True), d.get("url"), d.get("channel_id")),
-    "/api/discover/run": lambda d: discover_run(d.get("days")),
+    "/api/discover/run": lambda d: discover_run(d.get("days"), d.get("themes")),
+    "/api/themes/save": theme_save,
+    "/api/themes/delete": lambda d: theme_delete(d["id"]),
     "/api/discover/hide": lambda d: discover_hide(d["id"], d.get("hidden", True)),
     "/api/permission": lambda d: set_permission(d["channel"], d["permission"], d.get("url")),
     "/api/thumbs": lambda d: thumbs_run(d["source"], d.get("clip")),
     "/api/prepare": lambda d: prepare_run(d.get("id"), d.get("title", ""), d.get("max_height"),
-                                          d.get("url"), d.get("then_shorts", False)),
+                                          d.get("url"), d.get("then_shorts", False), d.get("theme")),
     "/api/jobs/cancel": lambda d: job_cancel(d["key"]),
     "/api/jobs/retry": lambda d: job_retry(d["key"]),
 }

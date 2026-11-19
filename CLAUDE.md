@@ -35,6 +35,15 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
   `--selftest` e reinicia sozinho (log em `work/.gallery.log`; `--no-reload` desliga); UI mostra banner.
 - `pipeline/discover.py` (config `discover.json`) → `work/discover/<data>.md|json`: ranking de
   vídeos-fonte em alta (heat = views/dia, outlier vs mediana do canal). Skill `/trends` interpreta.
+  Temas (`discover.json` → `"themes"`): cada um com `queries`, filtro de assunto (`keywords`, sem
+  acento/caixa; ou `"filter": "tech"` = regex embutida; vazio = sem filtro), `dev_penalty`, `on`.
+  Canal monitorado pertence aos temas em `"themes"` (sem = 1º tema). `--theme <id>` (repete) ou
+  os com `on`; ranking = top N por tema, cada vídeo traz `themes`. Galeria: chips "Buscar em",
+  "editar temas" (cria/edita/apaga, marca canais), filtro por tema no resultado.
+  Perfil do canal por tema (`profile` texto livre + `hashtags`): vídeo ligado a um tema em
+  `work/<id>/theme.json` (snapshot; regravado a cada geração) → `/shorts` segue o perfil no lugar
+  da seção "Canal" padrão (tech). Galeria escolhe tema no link colado, no Descobrir (tema que achou
+  o vídeo) e no card "Seus vídeos" (`POST /api/video/theme`).
 
 Notas de ambiente:
 - ffmpeg 8: usar `-/filter_complex <arquivo>` (não existe mais `-filter_complex_script`).

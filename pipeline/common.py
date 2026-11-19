@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -191,3 +192,61 @@ def load_json(path: Path):
 
 def save_json(path: Path, data) -> None:
     Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+# ---------------------------------------------------------------- discover themes
+DEFAULT_THEME = "tecnologia"
+
+
+def slug(text: str) -> str:
+    import unicodedata
+
+    s = unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", s).strip("-") or "tema"
+
+
+def discover_themes(cfg: dict) -> list[dict]:
+    """Search themes from discover.json. Each theme: id, name, queries (YouTube searches),
+    keywords (topic filter: a video passes if title/tags/description mention one; empty = no
+    filter), filter="tech" (the built-in tech regex), dev_penalty, on (selected by default).
+    Legacy config (top-level "queries") becomes a single "tecnologia" theme."""
+    raw = cfg.get("themes")
+    if not raw:
+        raw = [{"id": DEFAULT_THEME, "name": "Tecnologia", "queries": cfg.get("queries", []),
+                "filter": "tech", "dev_penalty": cfg.get("dev_penalty", 8), "on": True}]
+    out, seen = [], set()
+    for t in raw:
+        tid = t.get("id") or slug(t.get("name", ""))
+        if tid in seen:
+            continue
+        seen.add(tid)
+        out.append({**t, "id": tid, "name": t.get("name") or tid,
+                    "queries": [q.strip() for q in t.get("queries", []) if str(q).strip()],
+                    "keywords": [k.strip() for k in t.get("keywords", []) if str(k).strip()],
+                    "on": t.get("on", True)})
+    return out
+
+
+def channel_themes(ch: dict, themes: list[dict]) -> list[str]:
+    """Themes a monitored channel belongs to ("themes" in its entry; default = first theme)."""
+    ids = [t["id"] for t in themes]
+    own = [x for x in (ch.get("themes") or []) if x in ids]
+    return own or ids[:1]
+
+
+def video_theme_id(vid: str) -> str | None:
+    """Theme a source video is being cut for (work/<id>/theme.json), if one was chosen."""
+    p = WORK / vid / "theme.json"
+    try:
+        return json.loads(p.read_text(encoding="utf-8")).get("id") or None
+    except (OSError, ValueError):
+        return None
+
+
+def write_video_theme(vid: str, theme: dict) -> None:
+    """Snapshot of the theme's channel profile for /shorts (refreshed on every generation)."""
+    d = WORK / vid
+    d.mkdir(parents=True, exist_ok=True)
+    save_json(d / "theme.json", {"id": theme["id"], "name": theme.get("name", theme["id"]),
+                                 "profile": theme.get("profile", ""),
+                                 "hashtags": theme.get("hashtags", [])})
