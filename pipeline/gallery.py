@@ -1,21 +1,27 @@
-"""Local gallery to review rendered Shorts: watch, copy title/description/hashtags,
-see suggested products, mark as published.
+"""Local gallery ("mesa de luz") to review and publish rendered Shorts.
 
 Usage:
     python pipeline/gallery.py            # http://localhost:8765 (opens the browser)
     python pipeline/gallery.py --port 9000 --no-open
 
 Reads output/<id>/results.json + work/<id>/clips.json + work/<id>/info.json on every
-request, so freshly rendered clips show up on reload. "Publicado" flags are saved in
-output/<id>/published.json. Serves only files inside output/ (localhost only).
+request, so freshly rendered clips show up on reload. Per-clip state (revisar →
+aprovado → publicado) lives in output/<id>/status.json (old published.json is migrated).
+
+Deleting never removes files directly: clips and whole sources go to output/.lixeira/,
+from where they can be restored. The only permanent delete is work/<id>/ (optional,
+explicit) and "Esvaziar lixeira". Page lives in pipeline/gallery_ui/index.html.
+Serves only files inside output/ (localhost only).
 """
 from __future__ import annotations
 
 import argparse
 import json
 import mimetypes
+import shutil
 import sys
 import threading
+import time
 import webbrowser
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,7 +29,16 @@ from pathlib import Path
 from urllib.parse import quote, unquote, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import OUTPUT, WORK  # noqa: E402
+from common import OUTPUT, ROOT, WORK  # noqa: E402
+
+UI = Path(__file__).resolve().parent / "gallery_ui"
+TRASH = OUTPUT / ".lixeira"
+STATES = ("revisar", "aprovado", "publicado")
+RANGE_CAP = 2 << 20  # max bytes per range response: keeps file handles short-lived
+
+
+class ApiError(Exception):
+    pass
 
 
 def _load(p: Path, default):
@@ -33,16 +48,70 @@ def _load(p: Path, default):
         return default
 
 
+def _save(p: Path, data) -> None:
+    p.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+def _size(p: Path) -> int:
+    if p.is_file():
+        return p.stat().st_size
+    return sum(f.stat().st_size for f in p.rglob("*") if f.is_file()) if p.is_dir() else 0
+
+
+def _move(src: Path, dst: Path) -> None:
+    """shutil.move with retries: on Windows a file still being streamed can't be moved."""
+    for attempt in range(12):
+        try:
+            shutil.move(str(src), str(dst))
+            return
+        except PermissionError:
+            if attempt == 11:
+                raise ApiError("o arquivo está em uso (feche o vídeo em outros apps e tente de novo)")
+            time.sleep(0.25)
+
+
+def _source_dir(source) -> Path:
+    d = (OUTPUT / str(source)).resolve()
+    if d.parent != OUTPUT.resolve() or d.name.startswith(".") or not d.is_dir():
+        raise ApiError(f"vídeo de origem não encontrado: {source}")
+    return d
+
+
+def _work_dir(source) -> Path:
+    d = (WORK / str(source)).resolve()
+    if d.parent != WORK.resolve() or d.name in ("discover",) or d.name.startswith("."):
+        raise ApiError(f"pasta de trabalho inválida: {source}")
+    return d
+
+
+def load_status(out_dir: Path) -> dict[str, str]:
+    p = out_dir / "status.json"
+    if p.exists():
+        return _load(p, {})
+    old = _load(out_dir / "published.json", {})  # v1: {"1": true}
+    return {k: "publicado" for k, v in old.items() if v}
+
+
+def save_status(out_dir: Path, status: dict[str, str]) -> None:
+    _save(out_dir / "status.json", status)
+    (out_dir / "published.json").unlink(missing_ok=True)
+
+
+def permissions() -> dict[str, str]:
+    cfg = _load(ROOT / "discover.json", {})
+    return {c.get("name", "").lower(): c.get("permission", "?") for c in cfg.get("channels", [])}
+
+
 def collect() -> list[dict]:
+    perm = permissions()
     sources = []
-    for out_dir in sorted(OUTPUT.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
-        if not out_dir.is_dir():
-            continue
+    dirs = [p for p in OUTPUT.iterdir() if p.is_dir() and not p.name.startswith(".")]
+    for out_dir in sorted(dirs, key=lambda p: p.stat().st_mtime, reverse=True):
         vid = out_dir.name
         results = _load(out_dir / "results.json", {})
         clips = {str(c["id"]): c for c in _load(WORK / vid / "clips.json", {}).get("clips", [])}
         info = _load(WORK / vid / "info.json", {})
-        published = _load(out_dir / "published.json", {})
+        status = load_status(out_dir)
         items = []
         for cid, r in sorted(results.items(), key=lambda kv: int(kv[0])):
             f = out_dir / Path(r.get("file", "")).name
@@ -52,19 +121,144 @@ def collect() -> list[dict]:
             items.append({
                 "id": int(cid), "file": f.name,
                 "url": f"/video/{quote(vid)}/{quote(f.name)}",
+                "bytes": f.stat().st_size,
                 "duration": r.get("duration"), "title": c.get("title", f.stem),
                 "description": c.get("description", ""), "hashtags": c.get("hashtags", []),
                 "score": c.get("score"), "kind": c.get("kind", "conteudo"),
                 "why": c.get("why", ""), "products": c.get("products", []),
-                "music": c.get("music"), "published": bool(published.get(cid)),
-                "mtime": f.stat().st_mtime,
+                "music": c.get("music"), "status": status.get(cid, "revisar"),
             })
-        if items:
-            sources.append({"id": vid, "title": info.get("title") or vid,
-                            "channel": info.get("channel") or "",
-                            "url": info.get("webpage_url") or f"https://www.youtube.com/watch?v={vid}",
-                            "clips": items})
+        channel = info.get("channel") or info.get("uploader") or ""
+        work = WORK / vid
+        sources.append({
+            "id": vid, "title": info.get("title") or vid, "channel": channel,
+            "url": info.get("webpage_url") or f"https://www.youtube.com/watch?v={vid}",
+            "permission": perm.get(channel.lower(), "?"),
+            "output_bytes": _size(out_dir),
+            "work_bytes": _size(work) if work.is_dir() else 0,
+            "clips": items,
+        })
     return sources
+
+
+# ---------- lixeira ----------
+
+def _trash_item(item_id) -> Path:
+    d = (TRASH / str(item_id)).resolve()
+    if d.parent != TRASH.resolve() or not d.is_dir():
+        raise ApiError("item não está mais na lixeira")
+    return d
+
+
+def delete(source, clip=None) -> dict:
+    out_dir = _source_dir(source)
+    info = _load(WORK / out_dir.name / "info.json", {})
+    stamp = int(time.time() * 1000)
+    TRASH.mkdir(exist_ok=True)
+    if clip is None:
+        item = TRASH / f"{stamp}_{out_dir.name}_all"
+        item.mkdir()
+        meta = {"kind": "source", "source": out_dir.name, "title": info.get("title") or out_dir.name,
+                "clips": len(_load(out_dir / "results.json", {})), "deleted_at": stamp}
+        _move(out_dir, item / "output")
+    else:
+        cid = str(int(clip))
+        results_p = out_dir / "results.json"
+        results = _load(results_p, {})
+        if cid not in results:
+            raise ApiError(f"corte {cid} não existe em {out_dir.name}")
+        entry = results[cid]
+        f = out_dir / Path(entry.get("file", "")).name
+        clips = {str(c["id"]): c for c in _load(WORK / out_dir.name / "clips.json", {}).get("clips", [])}
+        item = TRASH / f"{stamp}_{out_dir.name}_{cid}"
+        item.mkdir()
+        meta = {"kind": "clip", "source": out_dir.name, "clip": int(cid), "entry": entry,
+                "file": f.name, "title": clips.get(cid, {}).get("title", f.stem),
+                "source_title": info.get("title") or out_dir.name, "deleted_at": stamp}
+        if f.exists():
+            try:
+                _move(f, item / f.name)
+            except ApiError:
+                item.rmdir()
+                raise
+        del results[cid]
+        _save(results_p, results)
+    _save(item / "meta.json", meta)
+    return {"ok": True, "item": item.name}
+
+
+def restore(item_id) -> dict:
+    item = _trash_item(item_id)
+    meta = _load(item / "meta.json", {})
+    src = str(meta.get("source", ""))
+    target = (OUTPUT / src).resolve()
+    if target.parent != OUTPUT.resolve() or not src or src.startswith("."):
+        raise ApiError("item da lixeira corrompido (meta.json)")
+    if meta.get("kind") == "source":
+        if target.exists():
+            raise ApiError(f"output/{src} já existe (foi renderizado de novo); apague essa versão antes")
+        _move(item / "output", target)
+    else:
+        target.mkdir(exist_ok=True)
+        f = item / meta["file"]
+        if f.exists():
+            if (target / meta["file"]).exists():
+                raise ApiError(f"já existe um arquivo {meta['file']} em output/{src}")
+            _move(f, target / meta["file"])
+        results_p = target / "results.json"
+        results = _load(results_p, {})
+        results[str(meta["clip"])] = meta["entry"]
+        _save(results_p, results)
+    shutil.rmtree(item, ignore_errors=True)
+    return {"ok": True, "source": src, "clip": meta.get("clip")}
+
+
+def trash_list() -> dict:
+    items = []
+    if TRASH.is_dir():
+        for d in sorted(TRASH.iterdir(), reverse=True):
+            if d.is_dir():
+                meta = _load(d / "meta.json", {})
+                items.append({**{k: v for k, v in meta.items() if k != "entry"},
+                              "id": d.name, "bytes": _size(d),
+                              "files": sum(1 for f in d.rglob("*") if f.is_file() and f.name != "meta.json")})
+    return {"items": items, "bytes": sum(i["bytes"] for i in items),
+            "files": sum(i["files"] for i in items)}
+
+
+def trash_empty() -> dict:
+    t = trash_list()
+    if TRASH.is_dir():
+        shutil.rmtree(TRASH)
+    return {"ok": True, "freed": t["bytes"], "files": t["files"]}
+
+
+def delete_work(source) -> dict:
+    d = _work_dir(source)
+    if not d.is_dir():
+        return {"ok": True, "freed": 0}
+    freed = _size(d)
+    shutil.rmtree(d)
+    return {"ok": True, "freed": freed}
+
+
+def set_status(source, clip, value) -> dict:
+    if value not in STATES:
+        raise ApiError(f"estado inválido: {value}")
+    out_dir = _source_dir(source)
+    status = load_status(out_dir)
+    status[str(int(clip))] = value
+    save_status(out_dir, status)
+    return {"ok": True}
+
+
+POST_ROUTES = {
+    "/api/status": lambda d: set_status(d["source"], d["clip"], d["status"]),
+    "/api/delete": lambda d: delete(d["source"], d.get("clip")),
+    "/api/restore": lambda d: restore(d["item"]),
+    "/api/trash/empty": lambda d: trash_empty(),
+    "/api/delete-work": lambda d: delete_work(d["source"]),
+}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -79,13 +273,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _json(self, data, code: int = 200) -> None:
+        self._send(code, json.dumps(data, ensure_ascii=False).encode("utf-8"),
+                   "application/json; charset=utf-8")
+
     def do_GET(self):
         path = urlparse(self.path).path
-        if path == "/":
-            return self._send(200, PAGE.encode("utf-8"), "text/html; charset=utf-8")
+        if path in ("/", "/index.html"):
+            return self._send(200, (UI / "index.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/api/shorts":
-            body = json.dumps(collect(), ensure_ascii=False).encode("utf-8")
-            return self._send(200, body, "application/json; charset=utf-8")
+            return self._json(collect())
+        if path == "/api/trash":
+            return self._json(trash_list())
         if path.startswith("/video/"):
             return self._video(unquote(path[len("/video/"):]))
         self._send(404, b"not found", "text/plain")
@@ -101,6 +300,7 @@ class Handler(BaseHTTPRequestHandler):
             a, _, b = rng[6:].partition("-")
             start = int(a) if a else max(0, size - int(b))
             end = int(b) if a and b else size - 1
+            end = min(end, size - 1, start + RANGE_CAP - 1)
             self.send_response(HTTPStatus.PARTIAL_CONTENT)
             self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
         else:
@@ -119,121 +319,22 @@ class Handler(BaseHTTPRequestHandler):
                         break
                     self.wfile.write(chunk)
                     left -= len(chunk)
-            except (ConnectionResetError, BrokenPipeError):
+            except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
                 pass  # browser cancelled (normal while seeking)
 
     def do_POST(self):
-        if urlparse(self.path).path != "/api/published":
+        route = POST_ROUTES.get(urlparse(self.path).path)
+        if not route:
             return self._send(404, b"not found", "text/plain")
         try:
-            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-            out_dir = (OUTPUT / str(data["source"])).resolve()
-            if out_dir.parent != OUTPUT.resolve() or not out_dir.is_dir():
-                raise ValueError("source inválido")
-            p = out_dir / "published.json"
-            flags = _load(p, {})
-            flags[str(int(data["clip"]))] = bool(data["value"])
-            p.write_text(json.dumps(flags, indent=1), encoding="utf-8")
-            self._send(200, b'{"ok":true}', "application/json")
+            raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            self._json(route(json.loads(raw) if raw else {}))
+        except ApiError as e:
+            self._json({"error": str(e)}, 400)
         except (ValueError, KeyError, TypeError) as e:
-            self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
-
-
-PAGE = r"""<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shorts — Galeria</title>
-<style>
-:root{--bg:#0f1115;--card:#171a21;--line:#262b36;--fg:#e8eaf0;--mut:#9aa3b2;--acc:#f5c518;--ok:#3ecf8e;--tag:#232836}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
-header{position:sticky;top:0;z-index:5;background:rgba(15,17,21,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:12px 20px;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
-h1{font-size:18px;margin:0 8px 0 0}input[type=search]{flex:1;min-width:180px;max-width:360px;background:var(--card);border:1px solid var(--line);color:var(--fg);border-radius:8px;padding:8px 10px}
-label.t{color:var(--mut);display:flex;gap:6px;align-items:center;cursor:pointer}
-main{padding:20px;max-width:1500px;margin:0 auto}
-.src{margin:8px 0 28px}.src h2{font-size:16px;margin:0 0 2px}.src .meta{color:var(--mut);font-size:13px;margin-bottom:12px}.src a{color:var(--mut)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:16px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
-.card.pub{opacity:.55}
-video{width:100%;aspect-ratio:9/16;max-height:560px;background:#000;display:block}
-.body{padding:12px 14px 14px;display:flex;flex-direction:column;gap:8px}
-.title{font-weight:650;font-size:15.5px}
-.chips{display:flex;gap:6px;flex-wrap:wrap}.chip{background:var(--tag);color:var(--mut);border-radius:99px;padding:2px 9px;font-size:12px}
-.chip.prod{color:#111;background:var(--acc)}.chip.cont{color:#cfe3ff;background:#1d3557}
-.desc{white-space:pre-wrap;color:#cfd4de;font-size:13.5px;max-height:7.5em;overflow:auto;border-left:2px solid var(--line);padding-left:8px}
-.tags{color:#8ab4ff;font-size:13px}
-.btns{display:flex;gap:6px;flex-wrap:wrap}
-button{background:var(--tag);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:7px 10px;cursor:pointer;font-size:13px}
-button:hover{border-color:#3a4252}button.main{background:var(--acc);color:#111;border-color:var(--acc);font-weight:600}
-button.done{background:var(--ok);color:#06210f;border-color:var(--ok)}
-details{color:var(--mut);font-size:13px}summary{cursor:pointer}
-.prods{display:flex;flex-direction:column;gap:6px;margin-top:2px}.prod{background:var(--tag);border-radius:8px;padding:7px 9px;font-size:13px}
-.prod a{color:var(--acc);margin-right:10px}.prod .w{color:var(--mut);font-size:12px}
-.pubrow{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding-top:8px;color:var(--mut);font-size:13px}
-.empty{color:var(--mut);padding:40px;text-align:center}
-#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--ok);color:#06210f;padding:8px 16px;border-radius:99px;font-weight:600;opacity:0;transition:.2s;pointer-events:none}
-#toast.on{opacity:1}
-@media (max-width:420px){main{padding:12px}.grid{grid-template-columns:1fr}}
-</style></head><body>
-<header><h1>🎬 Shorts</h1>
-<input type="search" id="q" placeholder="Buscar título, descrição, hashtag…">
-<label class="t"><input type="checkbox" id="hidePub"> esconder publicados</label>
-<button id="reload">↻ Atualizar</button></header>
-<main id="app"><div class="empty">Carregando…</div></main>
-<div id="toast"></div>
-<script>
-const $=s=>document.querySelector(s);let DATA=[];
-const fmt=s=>{s=Math.round(s||0);return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`};
-function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('on'),1400)}
-async function copy(text,what){
-  try{await navigator.clipboard.writeText(text)}catch{const a=document.createElement('textarea');a.value=text;document.body.appendChild(a);a.select();document.execCommand('copy');a.remove()}
-  toast(`${what} ✓`)}
-const fullDesc=c=>c.description+(c.hashtags.length?'\n\n'+c.hashtags.join(' '):'');
-const shopee=q=>'https://shopee.com.br/search?keyword='+encodeURIComponent(q);
-const ml=q=>'https://lista.mercadolivre.com.br/'+encodeURIComponent(q.trim().replace(/\s+/g,'-'));
-const esc=s=>String(s??'').replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));
-async function load(){DATA=await (await fetch('/api/shorts')).json();render()}
-async function setPub(src,c,v){c.published=v;await fetch('/api/published',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({source:src.id,clip:c.id,value:v})});render();toast(v?'Marcado como publicado':'Desmarcado')}
-function render(){
-  const q=$('#q').value.toLowerCase(),hide=$('#hidePub').checked,app=$('#app');app.innerHTML='';let n=0;
-  for(const s of DATA){
-    const cl=s.clips.filter(c=>(!hide||!c.published)&&(!q||(c.title+' '+c.description+' '+c.hashtags.join(' ')).toLowerCase().includes(q)));
-    if(!cl.length)continue;n+=cl.length;
-    const sec=document.createElement('section');sec.className='src';
-    sec.innerHTML=`<h2>${esc(s.title)}</h2><div class="meta">${esc(s.channel)} · ${s.clips.length} cortes · <a href="${esc(s.url)}" target="_blank">vídeo original ↗</a></div>`;
-    const g=document.createElement('div');g.className='grid';sec.appendChild(g);
-    for(const c of cl){
-      const d=document.createElement('div');d.className='card'+(c.published?' pub':'');
-      const prods=(c.products||[]).map(p=>`<div class="prod"><b>${esc(p.name)}</b><br><a href="${shopee(p.search||p.name)}" target="_blank">Shopee ↗</a><a href="${ml(p.search||p.name)}" target="_blank">Mercado Livre ↗</a><button data-a="term" data-t="${esc(p.search||p.name)}">copiar termo</button><div class="w">${esc(p.why||'')}</div></div>`).join('');
-      d.innerHTML=`<video src="${c.url}#t=0.1" controls preload="metadata" playsinline></video>
-      <div class="body">
-        <div class="title">${String(c.id).padStart(2,'0')}. ${esc(c.title)}</div>
-        <div class="chips"><span class="chip">${fmt(c.duration)}</span>${c.score?`<span class="chip">score ${c.score}</span>`:''}<span class="chip ${c.kind==='produto'?'prod':'cont'}">${esc(c.kind)}</span>${c.music?`<span class="chip">♪ ${esc(c.music.replace(/_/g,' '))}</span>`:''}</div>
-        <div class="desc">${esc(c.description)}</div>
-        <div class="tags">${esc(c.hashtags.join(' '))}</div>
-        <div class="btns">
-          <button class="main" data-a="title">Copiar título</button>
-          <button class="main" data-a="desc">Copiar descrição</button>
-          <button data-a="tags">Hashtags</button>
-          <button data-a="all">Tudo</button>
-          <a href="${c.url}" download="${esc(c.file)}"><button>⬇ Baixar</button></a>
-        </div>
-        ${prods?`<details open><summary>Produtos para marcar (${c.products.length})</summary><div class="prods">${prods}</div></details>`:''}
-        ${c.why?`<details><summary>Por que esse corte</summary>${esc(c.why)}</details>`:''}
-        <div class="pubrow"><span>${c.published?'✅ publicado':'não publicado'}</span><button class="${c.published?'done':''}" data-a="pub">${c.published?'Desmarcar':'Marcar publicado'}</button></div>
-      </div>`;
-      d.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;
-        if(a==='title')copy(c.title,'Título copiado');
-        else if(a==='desc')copy(fullDesc(c),'Descrição copiada');
-        else if(a==='tags')copy(c.hashtags.join(' '),'Hashtags copiadas');
-        else if(a==='all')copy(`${c.title}\n\n${fullDesc(c)}`,'Título e descrição copiados');
-        else if(a==='term')copy(b.dataset.t,'Termo de busca copiado');
-        else if(a==='pub')setPub(s,c,!c.published)});
-      g.appendChild(d)}
-    app.appendChild(sec)}
-  if(!n)app.innerHTML='<div class="empty">Nenhum Short encontrado.</div>'}
-$('#q').addEventListener('input',render);$('#hidePub').addEventListener('change',render);$('#reload').addEventListener('click',load);
-load();
-</script></body></html>"""
+            self._json({"error": f"pedido inválido: {e}"}, 400)
+        except OSError as e:
+            self._json({"error": f"erro de arquivo: {e}"}, 500)
 
 
 def main() -> None:

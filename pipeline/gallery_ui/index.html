@@ -1,0 +1,724 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mesa de corte</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%231C2026'/%3E%3Crect x='5' y='3' width='6' height='10' fill='%23E6ECF1'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --light:#E6ECF1;      /* mesa de luz */
+  --film:#1C2026;       /* película */
+  --film-2:#2A3038;     /* ponta de filme (leader) */
+  --steel:#8C96A1;      /* perfuração / bordas */
+  --steel-ink:#56606B;  /* texto secundário legível sobre claro */
+  --red:#C42A2F;        /* lápis vermelho */
+  --tape:#2F7D5B;       /* fita de aprovado/publicado */
+  --paper:#FBFCFD;      /* papel de anotação */
+  --field:#EEF2F5;
+  --slate:"Archivo",system-ui,sans-serif;
+  --text:"Atkinson Hyperlegible",system-ui,sans-serif;
+  --bar:64px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--light);color:var(--film);font:15px/1.5 var(--text);-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.slate{font-family:var(--slate);font-stretch:72%}
+kbd{font:600 11px/1 var(--slate);font-stretch:90%;border:1px solid currentColor;border-radius:3px;padding:2px 4px;opacity:.7;margin-left:6px;vertical-align:1px}
+
+/* ---------- barra ---------- */
+.bar{height:var(--bar);display:flex;align-items:center;gap:20px;padding:0 16px 0 20px}
+.brand{font:800 22px/1 var(--slate);font-stretch:68%;letter-spacing:.01em;margin:0;white-space:nowrap}
+.counts{display:flex;gap:4px}
+.count{background:none;border:0;border-radius:3px;padding:6px 10px;display:flex;align-items:baseline;gap:6px;color:var(--steel-ink)}
+.count b{font:700 24px/1 var(--slate);font-stretch:70%;color:var(--film)}
+.count:hover{background:rgba(140,150,161,.16)}
+.count[aria-pressed=true]{background:var(--film);color:var(--paper)}
+.count[aria-pressed=true] b{color:var(--paper)}
+.bar .spacer{flex:1}
+.search{width:min(280px,30vw);background:var(--paper);border:1px solid var(--steel);border-radius:3px;padding:7px 10px}
+.search::placeholder{color:var(--steel-ink)}
+.tool{background:none;border:1px solid transparent;border-radius:3px;padding:6px 10px;color:var(--steel-ink)}
+.tool:hover{border-color:var(--steel);color:var(--film)}
+.tool b{color:var(--film)}
+.vol{display:flex;align-items:center;gap:4px}
+.vol .tool{padding:4px 6px;display:grid;place-items:center}
+.vol input{width:110px;accent-color:var(--film)}
+.vol span{font:600 14px/1 var(--slate);font-stretch:80%;color:var(--steel-ink);min-width:3ch}
+.vol .x{display:none}
+.vol.muted .x{display:block}.vol.muted .w1,.vol.muted .w2{display:none}
+.vol.low .w2{display:none}
+.vol.muted input{opacity:.45}
+
+/* ---------- mesa ---------- */
+.desk{display:grid;grid-template-columns:184px minmax(0,1fr) minmax(340px,430px);height:calc(100dvh - var(--bar))}
+
+/* tira de filme */
+.strip{margin:4px 0 16px 16px;background:var(--film);border-radius:3px;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:var(--steel) var(--film);
+  --hole:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='18'%3E%3Crect y='5' width='10' height='8' rx='2' fill='%23E6ECF1'/%3E%3C/svg%3E");
+  background-image:var(--hole),var(--hole);background-repeat:repeat-y;background-size:10px 18px;background-position:5px 0,calc(100% - 5px) 0;background-attachment:local}
+.reel{padding:10px 20px 10px 30px;display:flex;flex-direction:column}
+.leader{background:var(--film-2);border:0;border-radius:2px;margin:10px 0 6px;padding:10px 10px 12px;text-align:left;color:var(--paper)}
+.leader:first-child{margin-top:0}
+.leader .t{font:600 13px/1.2 var(--slate);font-stretch:78%;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.leader .c{font-size:11px;color:var(--steel);margin-top:4px}
+.frame{position:relative;display:block;width:100%;padding:0;margin:5px 0;border:0;background:#000;border-radius:2px;aspect-ratio:9/16}
+.frame .pic{position:absolute;inset:0;overflow:hidden;border-radius:2px}
+.frame video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none;transition:opacity .2s}
+.frame .edge{position:absolute;left:-15px;top:6px;writing-mode:vertical-rl;transform:rotate(180deg);font:600 9px/1 var(--slate);font-stretch:85%;letter-spacing:.08em;color:var(--steel);white-space:nowrap;pointer-events:none}
+.frame .num{position:absolute;left:6px;bottom:5px;font:700 15px/1 var(--slate);font-stretch:70%;color:var(--paper);text-shadow:0 1px 2px #000}
+.frame.st-publicado video{opacity:.55}
+.mark{position:absolute;pointer-events:none;overflow:visible;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.mark.ring{inset:-9px -12px -9px -14px;width:calc(100% + 26px);height:calc(100% + 18px);stroke:var(--red);stroke-width:3.5;display:none}
+.frame.is-current .mark.ring{display:block}
+.frame.is-current.drawn .mark.ring path{animation:draw .45s ease-out}
+.mark.check{right:6px;top:6px;width:34px;height:34px;stroke:var(--paper);stroke-width:4.5;filter:drop-shadow(0 1px 1px rgba(0,0,0,.6));display:none}
+.frame.st-aprovado .mark.check{display:block}
+.mark.cross{inset:8%;width:84%;height:84%;stroke:var(--red);stroke-width:6;display:none}
+.frame.striking .mark.cross{display:block}
+.frame.striking .mark.cross path{animation:draw .28s ease-out}
+.mark path{stroke-dasharray:400;stroke-dashoffset:0}
+@keyframes draw{from{stroke-dashoffset:400}to{stroke-dashoffset:0}}
+.tape{position:absolute;left:-7px;right:-7px;bottom:16%;height:22px;display:none;align-items:center;justify-content:center;background:var(--tape);color:var(--paper);font:700 12px/1 var(--slate);font-stretch:80%;letter-spacing:.04em;transform:rotate(-5deg);
+  clip-path:polygon(0 8%,3% 0,6% 10%,9% 0,100% 0,97% 12%,100% 28%,97% 46%,100% 64%,97% 82%,100% 100%,7% 100%,4% 90%,1% 100%,3% 74%,0 52%,3% 30%);box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.frame.st-publicado .tape{display:flex}
+.frame.taped .tape{animation:stick .26s ease-out;transform-origin:0 50%}
+@keyframes stick{from{transform:rotate(-5deg) scaleX(0)}to{transform:rotate(-5deg) scaleX(1)}}
+.frame .warn{position:absolute;left:5px;top:3px;font:800 22px/1 var(--slate);font-stretch:70%;color:var(--red);text-shadow:0 0 2px var(--paper),0 0 3px var(--paper);display:none}
+.frame.has-warn .warn{display:block}
+.reel .none{color:var(--steel);font-size:13px;padding:16px 2px}
+
+/* palco */
+.stage{min-width:0;min-height:0;display:grid;grid-template-rows:minmax(0,1fr) auto auto;gap:12px;padding:4px 24px 16px;justify-items:center}
+.screen{min-height:0;height:100%;background:var(--film);border-radius:4px;padding:14px;display:flex;align-items:center;justify-content:center}
+.screen video{height:100%;max-height:100%;width:auto;aspect-ratio:9/16;max-width:100%;background:#000;display:block;border-radius:2px}
+.screen .blank{color:var(--steel);max-width:28ch;text-align:center;padding:40px 10px}
+.statebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center}
+.nav{background:none;border:1px solid var(--steel);border-radius:3px;width:36px;height:36px;display:grid;place-items:center;color:var(--film)}
+.nav:hover{background:var(--paper)}
+.states{display:flex;border:1px solid var(--steel);border-radius:3px;overflow:hidden;background:var(--paper)}
+.states button{border:0;background:none;padding:8px 14px;color:var(--steel-ink);border-right:1px solid var(--light)}
+.states button:last-child{border-right:0}
+.states button:hover{color:var(--film);background:var(--field)}
+.states button[aria-pressed=true]{color:var(--paper);background:var(--film)}
+.states button[data-s=aprovado][aria-pressed=true],.states button[data-s=publicado][aria-pressed=true]{background:var(--tape)}
+.del{background:none;border:1px solid transparent;border-radius:3px;padding:8px 12px;color:var(--red)}
+.del:hover{border-color:var(--red);background:var(--paper)}
+.clipmeta{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline;justify-content:center;color:var(--steel-ink);font-size:13px;max-width:640px}
+.clipmeta .dur{font:700 22px/1 var(--slate);font-stretch:70%;color:var(--film)}
+.clipmeta details{flex-basis:100%;text-align:left}
+.clipmeta summary{cursor:pointer;text-align:center}
+.clipmeta details p{margin:6px 0 0;color:var(--film)}
+
+/* ficha */
+.sheet{margin:4px 16px 16px 0;background:var(--paper);border-radius:3px;box-shadow:0 1px 0 rgba(140,150,161,.5),0 10px 30px -12px rgba(28,32,38,.25);overflow-y:auto;padding:20px 22px 28px}
+.src{padding-bottom:16px;border-bottom:1px solid var(--light);margin-bottom:6px}
+.src a.t{font-weight:700;text-decoration:none;display:block}
+.src a.t:hover{text-decoration:underline}
+.src .ch{color:var(--steel-ink);font-size:13px}
+.perm{margin:10px 0 0;font-size:13px;padding:7px 10px;border-left:3px solid var(--red);background:#FBEDEE;color:#7E1A1E}
+.perm.ok{border-color:var(--tape);background:#EAF4EF;color:#1E5039}
+.linkbtn{background:none;border:0;padding:0;margin-top:10px;font-size:13px;color:var(--steel-ink);text-decoration:underline;text-underline-offset:2px}
+.linkbtn:hover{color:var(--red)}
+.hint{font-size:13px;color:var(--steel-ink);background:var(--field);border-radius:3px;padding:8px 10px;margin:14px 0 0}
+.steps{list-style:none;margin:0;padding:0;counter-reset:step}
+.step{display:grid;grid-template-columns:30px minmax(0,1fr);gap:0 10px;padding:16px 0;border-bottom:1px solid var(--light)}
+.step:last-child{border-bottom:0}
+.step .n{font:700 30px/1 var(--slate);font-stretch:66%;color:var(--steel);position:relative}
+.step.done .n{color:var(--tape)}
+.step.done .n::after{content:"";position:absolute;left:-2px;top:-3px;width:26px;height:30px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 30'%3E%3Cpath d='M2 28 L24 2' stroke='%232F7D5B' stroke-width='2.5' stroke-linecap='round' fill='none'/%3E%3C/svg%3E")}
+.step h3{margin:2px 0 8px;font:650 17px/1.2 var(--slate);font-stretch:85%}
+.field{background:var(--field);border-radius:3px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.field.title{font-weight:700;font-size:16px}
+.field.desc{font-size:14px;max-height:230px;overflow:auto}
+.under{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap}
+.chars{font:600 13px/1 var(--slate);font-stretch:85%;color:var(--steel-ink)}
+.chars.over{color:var(--red)}
+.note{font-size:13px;margin:8px 0 0;color:var(--steel-ink)}
+.note.bad{color:var(--red)}
+.note.good{color:var(--tape)}
+.btn{border:1px solid var(--film);background:var(--film);color:var(--paper);border-radius:3px;padding:7px 12px;font-weight:700;font-size:14px;display:inline-flex;align-items:center;text-decoration:none}
+.btn:hover{background:#000}
+.btn.ghost{background:none;color:var(--film);border-color:var(--steel);font-weight:400}
+.btn.ghost:hover{border-color:var(--film);background:var(--field)}
+.btn.go{background:var(--tape);border-color:var(--tape)}
+.btn.go:hover{background:#246247}
+.btn.danger{background:var(--red);border-color:var(--red)}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.prod{padding:10px 0;border-top:1px dashed var(--light)}
+.prod:first-child{border-top:0;padding-top:0}
+.prod b{display:block}
+.prod .w{font-size:13px;color:var(--steel-ink);margin:2px 0 6px}
+.prod a{font-size:14px;margin-right:12px}
+.prod .linkbtn{margin-top:0}
+.meta-sub{font-size:13px;color:var(--steel-ink)}
+.pubdone{color:var(--tape);font-weight:700;margin-right:10px}
+
+/* toast e diálogos */
+.toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,20px);background:var(--film);color:var(--paper);border-radius:3px;padding:10px 14px 10px 16px;display:flex;gap:16px;align-items:center;opacity:0;pointer-events:none;transition:.18s;z-index:20;max-width:calc(100vw - 32px)}
+.toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.toast.err{background:var(--red)}
+.toast button{background:none;border:0;color:var(--paper);font-weight:700;text-decoration:underline;text-underline-offset:3px;padding:2px}
+dialog{border:0;border-radius:4px;background:var(--paper);color:var(--film);padding:22px 24px;width:min(460px,calc(100vw - 32px));box-shadow:0 20px 60px -20px rgba(0,0,0,.5)}
+dialog::backdrop{background:rgba(28,32,38,.5)}
+dialog h2{margin:0 0 8px;font:700 22px/1.15 var(--slate);font-stretch:75%}
+dialog p{margin:0 0 12px}
+dialog .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+.check{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;background:var(--field);border-radius:3px;font-size:14px}
+.check input{margin-top:4px;accent-color:var(--red)}
+.check strong{color:var(--red)}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:6px 0 0;align-items:center}
+.keys dt{text-align:right}
+.keys dt kbd{margin:0 0 0 3px;opacity:1;font-size:12px}
+.keys dd{margin:0}
+#trashDlg{width:min(560px,calc(100vw - 32px))}
+.titems{list-style:none;padding:0;margin:0;max-height:52vh;overflow:auto}
+.titems li{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--light)}
+.titems .info{flex:1;min-width:0}
+.titems .info b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.titems .info span{font-size:13px;color:var(--steel-ink)}
+.empty-note{color:var(--steel-ink);margin:6px 0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* ---------- celular ---------- */
+@media (max-width:900px){
+  :root{--bar:auto}
+  .bar{flex-wrap:wrap;gap:8px 12px;padding:12px 16px}
+  .bar .spacer{display:none}
+  .brand{flex:1}
+  .counts{order:3;width:100%;justify-content:space-between}
+  .count{padding:4px 6px;font-size:13px}
+  .search{order:4;width:100%;flex:1 0 100%}
+  .desk{display:block;height:auto}
+  .strip{margin:0 16px;overflow-x:auto;overflow-y:hidden;
+    --hole:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='10'%3E%3Crect x='5' width='8' height='10' rx='2' fill='%23E6ECF1'/%3E%3C/svg%3E");
+    background-repeat:repeat-x;background-size:18px 10px;background-position:0 5px,0 calc(100% - 5px)}
+  .reel{flex-direction:row;padding:22px 10px;align-items:stretch;width:max-content}
+  .leader{width:96px;margin:0 6px 0 10px;flex:none}
+  .leader:first-child{margin-left:0}
+  .frame{width:72px;margin:0 4px;flex:none}
+  .frame .edge{display:none}
+  .mark.ring{inset:-10px -8px;width:calc(100% + 16px);height:calc(100% + 20px)}
+  .frame .warn{font-size:18px}
+  .stage{padding:16px}
+  .screen{height:min(70vh,620px);padding:10px}
+  .sheet{margin:0 16px 24px}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style></head>
+<body>
+<header class="bar">
+  <h1 class="brand">Mesa de corte</h1>
+  <div class="counts" role="group" aria-label="Filtrar por estado">
+    <button class="count" data-f="revisar" aria-pressed="false"><b id="nRev">0</b> a revisar</button>
+    <button class="count" data-f="aprovado" aria-pressed="false"><b id="nApr">0</b> prontos para publicar</button>
+    <button class="count" data-f="publicado" aria-pressed="false"><b id="nPub">0</b> publicados</button>
+  </div>
+  <span class="spacer"></span>
+  <div class="vol" role="group" aria-label="Volume geral">
+    <button class="tool" id="mute" aria-label="Silenciar (M)" title="Silenciar (M)"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="w1" d="M16 9.5a3.5 3.5 0 0 1 0 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="w2" d="M18.5 7a7 7 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="x" d="M16 9l5 6M21 9l-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    <input type="range" id="vol" min="0" max="100" step="1" aria-label="Volume geral">
+    <span class="slate" id="volN"></span>
+  </div>
+  <input class="search" id="q" type="search" placeholder="Buscar cortes (/)" aria-label="Buscar cortes">
+  <button class="tool" id="trashBtn">Lixeira <b id="nTrash"></b></button>
+  <button class="tool" id="helpBtn" aria-label="Atalhos de teclado (?)">?</button>
+</header>
+
+<div class="desk">
+  <nav class="strip" id="strip" aria-label="Fila de cortes"><div class="reel" id="reel"></div></nav>
+  <section class="stage" aria-label="Corte atual">
+    <div class="screen" id="screen"><video id="player" controls playsinline preload="metadata" hidden></video><p class="blank" id="blank">Carregando cortes…</p></div>
+    <div class="statebar" id="statebar" hidden>
+      <button class="nav" id="prev" aria-label="Corte anterior (J)" title="Corte anterior (J)">&#8593;</button>
+      <div class="states" role="group" aria-label="Estado do corte">
+        <button data-s="revisar">A revisar</button>
+        <button data-s="aprovado">Aprovado<kbd>A</kbd></button>
+        <button data-s="publicado">Publicado<kbd>P</kbd></button>
+      </div>
+      <button class="nav" id="next" aria-label="Próximo corte (K)" title="Próximo corte (K)">&#8595;</button>
+      <button class="del" id="delBtn">Apagar corte<kbd>Del</kbd></button>
+    </div>
+    <div class="clipmeta" id="clipmeta"></div>
+  </section>
+  <aside class="sheet" id="sheet" aria-label="Ficha de publicação"></aside>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"><span id="toastMsg"></span><button id="toastUndo" hidden>Desfazer</button></div>
+<a id="dl" hidden></a>
+
+<dialog id="confirmDlg">
+  <form method="dialog">
+    <h2 id="cTitle"></h2><p id="cBody"></p><div id="cExtra"></div>
+    <div class="actions"><button class="btn ghost" value="cancel">Cancelar</button><button class="btn danger" value="ok" id="cOk"></button></div>
+  </form>
+</dialog>
+
+<dialog id="trashDlg">
+  <h2>Lixeira</h2>
+  <div id="trashBody"></div>
+  <div class="actions" id="trashActions"></div>
+</dialog>
+
+<dialog id="helpDlg">
+  <h2>Atalhos</h2>
+  <dl class="keys">
+    <dt><kbd>J</kbd><kbd>K</kbd></dt><dd>Corte anterior / próximo (também <kbd>↑</kbd><kbd>↓</kbd>)</dd>
+    <dt><kbd>Espaço</kbd></dt><dd>Tocar / pausar</dd>
+    <dt><kbd>−</kbd><kbd>+</kbd></dt><dd>Baixar / subir o volume geral</dd>
+    <dt><kbd>M</kbd></dt><dd>Silenciar / ativar som</dd>
+    <dt><kbd>A</kbd></dt><dd>Aprovar (ou voltar para a revisar)</dd>
+    <dt><kbd>B</kbd></dt><dd>Baixar o mp4</dd>
+    <dt><kbd>T</kbd></dt><dd>Copiar título</dd>
+    <dt><kbd>D</kbd></dt><dd>Copiar descrição com hashtags</dd>
+    <dt><kbd>P</kbd></dt><dd>Marcar publicado (ou desmarcar)</dd>
+    <dt><kbd>Delete</kbd></dt><dd>Apagar corte (pede confirmação)</dd>
+    <dt><kbd>/</kbd></dt><dd>Buscar</dd>
+    <dt><kbd>?</kbd></dt><dd>Mostrar estes atalhos</dd>
+  </dl>
+  <div class="actions"><form method="dialog"><button class="btn">Fechar</button></form></div>
+</dialog>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const nn = n => String(n).padStart(2, '0');
+const fmtDur = s => { s = Math.round(s || 0); return `${Math.floor(s / 60)}:${nn(s % 60)}`; };
+const fmtBytes = b => b >= 1 << 30 ? (b / (1 << 30)).toLocaleString('pt-BR', {maximumFractionDigits: 1}) + ' GB'
+  : (b / (1 << 20)).toLocaleString('pt-BR', {maximumFractionDigits: b < 10 << 20 ? 1 : 0}) + ' MB';
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const TITLE_MAX = 60;
+const STATE_LABEL = {revisar: 'A revisar', aprovado: 'Aprovado', publicado: 'Publicado'};
+
+const S = {data: [], list: [], cur: null, filter: null, q: ''};
+const keyOf = c => `${c.source.id}/${c.id}`;
+const find = k => S.list.find(c => keyOf(c) === k);
+const fullDesc = c => c.description + (c.hashtags.length ? '\n\n' + c.hashtags.join(' ') : '');
+const shopee = q => 'https://shopee.com.br/search?keyword=' + encodeURIComponent(q);
+const ml = q => 'https://lista.mercadolivre.com.br/' + encodeURIComponent(q.trim().replace(/\s+/g, '-'));
+const musicName = m => String(m || '').replace(/_/g, ' ');
+
+// passos feitos nesta máquina (conveniência local; o estado oficial fica no servidor)
+let DONE = new Set();
+try { DONE = new Set(JSON.parse(localStorage.getItem('shorts-done') || '[]')); } catch {}
+function markDone(c, step) {
+  DONE.add(keyOf(c) + ':' + step);
+  try { localStorage.setItem('shorts-done', JSON.stringify([...DONE])); } catch {}
+  renderSheet();
+}
+const isDone = (c, step) => DONE.has(keyOf(c) + ':' + step);
+
+function warnings(c) {
+  const w = [];
+  if (c.title.length > TITLE_MAX) w.push(`Título com ${c.title.length} caracteres (o YouTube corta acima de ${TITLE_MAX})`);
+  if (c.music && !/m[úu]sica:/i.test(c.description)) w.push('Falta o crédito da música na descrição');
+  return w;
+}
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  let j = null; try { j = await r.json(); } catch {}
+  if (!r.ok) throw new Error(j && j.error || `o servidor respondeu ${r.status}`);
+  return j;
+}
+
+/* ---------- toast ---------- */
+let toastTimer;
+function toast(msg, {undo, error} = {}) {
+  const t = $('#toast'), u = $('#toastUndo');
+  $('#toastMsg').textContent = msg;
+  t.classList.toggle('err', !!error);
+  u.hidden = !undo;
+  u.onclick = undo ? () => { t.classList.remove('on'); undo(); } : null;
+  t.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('on'), undo ? 6000 : error ? 5000 : 1800);
+}
+const fail = (what, e) => toast(`${what}: ${e.message}`, {error: true});
+
+async function copy(text, msg) {
+  try { await navigator.clipboard.writeText(text); }
+  catch { const a = document.createElement('textarea'); a.value = text; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); }
+  toast(msg);
+}
+
+/* ---------- carga ---------- */
+async function load(selectKey) {
+  let data;
+  try { data = await api('/api/shorts'); }
+  catch (e) { $('#blank').textContent = `Não deu para ler os cortes (${e.message}). Confira se o gallery.py está rodando e recarregue.`; return; }
+  S.data = data; S.list = [];
+  for (const s of data) for (const c of s.clips) { c.source = s; S.list.push(c); }
+  const prevKey = S.cur && keyOf(S.cur);
+  renderStrip(); counts(); trashCount();
+  select((selectKey && find(selectKey)) || (prevKey && find(prevKey)) || visible()[0] || null, {draw: false});
+}
+
+function matches(c) {
+  if (S.filter && c.status !== S.filter) return false;
+  if (!S.q) return true;
+  return (c.title + ' ' + c.description + ' ' + c.hashtags.join(' ') + ' ' + c.source.title).toLowerCase().includes(S.q);
+}
+const visible = () => S.list.filter(matches);
+
+/* ---------- tira de filme ---------- */
+const RING = '<svg class="mark ring" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M58 2 C84 3 98 20 97 50 C96 82 80 98 49 97 C19 96 3 80 3 49 C3 21 20 4 47 4 C55 4 62 6 66 8"/></svg>';
+const CHECK = '<svg class="mark check" viewBox="0 0 40 40" aria-hidden="true"><path d="M6 21 C10 24 13 28 16 34 C21 22 28 12 36 5"/></svg>';
+const CROSS = '<svg class="mark cross" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M8 6 C35 35 62 64 94 95 M92 5 C64 36 36 66 6 96"/></svg>';
+
+function renderStrip() {
+  const reel = $('#reel'); reel.innerHTML = '';
+  if (!S.data.length) { reel.innerHTML = '<p class="none">Nenhum vídeo ainda.</p>'; return; }
+  for (const s of S.data) {
+    const l = document.createElement('button');
+    l.className = 'leader'; l.dataset.src = s.id;
+    l.innerHTML = `<span class="t">${esc(s.title)}</span><span class="c">${s.clips.length ? `${s.clips.length} ${s.clips.length > 1 ? 'cortes' : 'corte'}` : 'sem cortes'}</span>`;
+    l.title = s.title;
+    l.onclick = () => s.clips.length ? select(s.clips.find(matches) || s.clips[0]) : openSourceDelete(s);
+    reel.appendChild(l);
+    for (const c of s.clips) {
+      const f = document.createElement('button');
+      f.className = 'frame'; f.dataset.key = keyOf(c);
+      f.setAttribute('aria-label', `Corte ${nn(c.id)}: ${c.title}`);
+      f.innerHTML = `<span class="pic"><video muted preload="metadata" src="${c.url}#t=1"></video></span>
+        <span class="edge">${esc(s.id.toUpperCase())}  ${nn(c.id)}</span><span class="num">${nn(c.id)}</span>
+        <span class="warn" aria-hidden="true">!</span>${CHECK}<span class="tape">publicado</span>${CROSS}${RING}`;
+      f.onclick = () => select(c);
+      reel.appendChild(f);
+      paintFrame(c);
+    }
+  }
+  const none = document.createElement('p'); none.className = 'none'; none.id = 'noneMsg'; none.hidden = true;
+  none.textContent = 'Nenhum corte com esse filtro.';
+  reel.appendChild(none);
+  applyFilter();
+}
+
+const frameOf = c => c && document.querySelector(`.frame[data-key="${CSS.escape(keyOf(c))}"]`);
+function paintFrame(c, extra = '') {
+  const f = frameOf(c); if (!f) return;
+  const w = warnings(c);
+  f.className = `frame st-${c.status}${w.length ? ' has-warn' : ''}${S.cur === c ? ' is-current' : ''}${extra}`;
+  f.title = `${nn(c.id)}. ${c.title}\n${STATE_LABEL[c.status]}${w.length ? '\n! ' + w.join('\n! ') : ''}`;
+}
+
+function applyFilter() {
+  let any = false;
+  for (const s of S.data) {
+    let n = 0;
+    for (const c of s.clips) { const v = matches(c); const f = frameOf(c); if (f) f.hidden = !v; n += v; }
+    const l = document.querySelector(`.leader[data-src="${CSS.escape(s.id)}"]`);
+    if (l) l.hidden = (S.filter || S.q) ? !n : false;
+    any = any || n > 0;
+  }
+  const none = $('#noneMsg'); if (none) none.hidden = any || !S.list.length;
+}
+
+function counts() {
+  const by = st => S.list.filter(c => c.status === st).length;
+  $('#nRev').textContent = by('revisar'); $('#nApr').textContent = by('aprovado'); $('#nPub').textContent = by('publicado');
+  document.querySelectorAll('.count').forEach(b => b.setAttribute('aria-pressed', String(S.filter === b.dataset.f)));
+}
+async function trashCount() {
+  try { const t = await api('/api/trash'); $('#nTrash').textContent = t.items.length || ''; } catch {}
+}
+
+/* ---------- seleção ---------- */
+function select(c, {draw = true} = {}) {
+  const old = S.cur; S.cur = c;
+  if (old && old !== c) paintFrame(old);
+  if (c) {
+    paintFrame(c, draw && old !== c ? ' drawn' : '');
+    const f = frameOf(c);
+    if (f && !f.hidden) f.scrollIntoView({block: 'nearest', inline: 'center', behavior: reduced.matches ? 'auto' : 'smooth'});
+  }
+  renderStage(); renderSheet();
+}
+
+function move(d) {
+  const v = visible(); if (!v.length) return;
+  let i = v.indexOf(S.cur);
+  i = i < 0 ? 0 : Math.max(0, Math.min(v.length - 1, i + d));
+  if (v[i] !== S.cur) select(v[i]);
+}
+
+/* ---------- palco ---------- */
+const player = $('#player');
+
+// volume geral: salvo neste navegador e aplicado a todo corte
+const VOL = {v: 0.8, m: false};
+try { Object.assign(VOL, JSON.parse(localStorage.getItem('shorts-volume') || '{}')); } catch {}
+let volSync = false;
+function applyVol(save = true) {
+  VOL.v = Math.max(0, Math.min(1, +VOL.v || 0));
+  volSync = true; player.volume = VOL.v; player.muted = VOL.m; volSync = false;
+  const pct = Math.round(VOL.v * 100);
+  $('#vol').value = pct; $('#volN').textContent = VOL.m ? '0' : pct;
+  const box = $('.vol'); box.classList.toggle('muted', VOL.m || pct === 0); box.classList.toggle('low', pct < 50);
+  $('#mute').setAttribute('aria-label', VOL.m ? 'Ativar som (M)' : 'Silenciar (M)');
+  if (save) try { localStorage.setItem('shorts-volume', JSON.stringify(VOL)); } catch {}
+}
+$('#vol').addEventListener('input', e => { VOL.v = e.target.value / 100; VOL.m = VOL.v === 0; applyVol(); });
+$('#mute').onclick = () => { VOL.m = !VOL.m; if (!VOL.m && VOL.v === 0) VOL.v = 0.5; applyVol(); };
+player.addEventListener('volumechange', () => {  // mexeu no controle nativo do player: vira o novo padrão
+  if (volSync) return;
+  VOL.v = player.volume; VOL.m = player.muted; applyVol();
+});
+applyVol(false);
+
+function stopPlayer() { player.pause(); player.removeAttribute('src'); player.load(); delete player.dataset.key; }
+
+function renderStage() {
+  const c = S.cur, blank = $('#blank');
+  $('#statebar').hidden = !c;
+  if (!c) {
+    stopPlayer(); player.hidden = true; blank.hidden = false;
+    blank.textContent = S.list.length ? 'Nenhum corte com esse filtro. Limpe a busca ou o filtro de estado.'
+      : 'Nenhum corte renderizado. Rode /shorts com uma URL do YouTube para começar.';
+    $('#clipmeta').innerHTML = ''; return;
+  }
+  blank.hidden = true; player.hidden = false;
+  if (player.dataset.key !== keyOf(c)) { player.src = c.url; player.dataset.key = keyOf(c); applyVol(false); }
+  document.querySelectorAll('.states button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.s === c.status)));
+  $('#clipmeta').innerHTML = `<span class="dur">${fmtDur(c.duration)}</span>
+    ${c.score != null ? `<span>score ${esc(c.score)}</span>` : ''}
+    <span>${c.kind === 'produto' ? 'corte de produto' : 'corte de conteúdo'}</span>
+    ${c.music ? `<span>trilha ${esc(musicName(c.music))}</span>` : '<span>sem trilha</span>'}
+    ${c.why ? `<details><summary>Por que esse corte</summary><p>${esc(c.why)}</p></details>` : ''}`;
+}
+
+/* ---------- ficha ---------- */
+function permNote(s) {
+  const p = String(s.permission || '?').toLowerCase();
+  if (p === 'sim' || p === 'ok' || p === 'yes') return `<p class="perm ok">Permissão de ${esc(s.channel || 'canal')} confirmada.</p>`;
+  if (p === 'nao' || p === 'não' || p === 'no') return `<p class="perm">${esc(s.channel || 'O canal')} não autoriza cortes. Não publique.</p>`;
+  return `<p class="perm">Permissão de ${esc(s.channel || 'canal')} não confirmada. Confirme antes de publicar (discover.json).</p>`;
+}
+
+function renderSheet() {
+  const sh = $('#sheet'), c = S.cur;
+  if (!c) { sh.innerHTML = '<p class="empty-note">A ficha de publicação aparece aqui quando você escolhe um corte na tira.</p>'; return; }
+  const s = c.source, len = c.title.length;
+  const credit = c.music ? /m[úu]sica:/i.test(c.description) : null;
+  const prods = c.products || [];
+  const step = (id, n, title, body, done) => `<li class="step${done ? ' done' : ''}" data-step="${id}"><span class="n slate" aria-hidden="true">${n}</span><div><h3>${title}${done ? '<span class="sr"> (feito)</span>' : ''}</h3>${body}</div></li>`;
+  sh.innerHTML = `
+    <div class="src">
+      <a class="t" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>
+      <div class="ch">${esc(s.channel)}${s.channel ? ', ' : ''}corte ${nn(c.id)} de ${s.clips.length}</div>
+      ${permNote(s)}
+      ${c.status === 'revisar' ? '<p class="hint">Assista o corte e aprove antes de publicar (A). Se não servir, apague (Delete).</p>' : ''}
+      <button class="linkbtn" data-a="delsrc">Apagar vídeo de origem inteiro…</button>
+    </div>
+    <ol class="steps">
+      ${step('dl', 1, 'Baixar o vídeo', `<div class="btns"><button class="btn" data-a="dl">Baixar mp4<kbd>B</kbd></button></div><p class="note">${esc(c.file)}, ${fmtBytes(c.bytes)}</p>`, isDone(c, 'dl'))}
+      ${step('title', 2, 'Colar o título', `<div class="field title">${esc(c.title)}</div>
+        <div class="under"><span class="chars${len > TITLE_MAX ? ' over' : ''}">${len}/${TITLE_MAX}</span><button class="btn" data-a="title">Copiar título<kbd>T</kbd></button></div>
+        ${len > TITLE_MAX ? `<p class="note bad">O YouTube corta o título depois de ${TITLE_MAX} caracteres. Encurte em work/${esc(s.id)}/clips.json.</p>` : ''}`, isDone(c, 'title'))}
+      ${step('desc', 3, 'Colar a descrição', `<div class="field desc">${esc(fullDesc(c))}</div>
+        <div class="under"><button class="btn ghost" data-a="tags">Copiar só hashtags</button><button class="btn" data-a="desc">Copiar descrição<kbd>D</kbd></button></div>
+        ${credit === false ? `<p class="note bad">Falta o crédito da música “${esc(musicName(c.music))}”. A licença CC BY exige; adicione em work/${esc(s.id)}/clips.json.</p>`
+          : credit ? '<p class="note good">Crédito da música incluído.</p>' : ''}`, isDone(c, 'desc'))}
+      ${step('prod', 4, 'Marcar produtos', prods.length ? prods.map((p, i) => `<div class="prod"><b>${esc(p.name)}</b>${p.why ? `<div class="w">${esc(p.why)}</div>` : ''}
+          <a href="${shopee(p.search || p.name)}" target="_blank" rel="noopener" data-a="prodlink">Shopee</a><a href="${ml(p.search || p.name)}" target="_blank" rel="noopener" data-a="prodlink">Mercado Livre</a><button class="linkbtn" data-a="term" data-i="${i}">Copiar termo</button></div>`).join('')
+        : '<p class="meta-sub">Corte de conteúdo, sem produtos para marcar.</p>', !prods.length || isDone(c, 'prod'))}
+      ${step('pub', 5, 'Marcar publicado', c.status === 'publicado'
+        ? '<span class="pubdone">Publicado.</span><button class="btn ghost" data-a="unpub">Voltar para aprovado</button>'
+        : '<button class="btn go" data-a="pub">Marcar publicado<kbd>P</kbd></button>', c.status === 'publicado')}
+    </ol>`;
+}
+
+$('#sheet').addEventListener('click', e => {
+  const b = e.target.closest('[data-a]'); const c = S.cur; if (!b || !c) return;
+  const a = b.dataset.a;
+  if (a === 'dl') download(c);
+  else if (a === 'title') copyTitle(c);
+  else if (a === 'desc') copyDesc(c);
+  else if (a === 'tags') copy(c.hashtags.join(' '), 'Hashtags copiadas');
+  else if (a === 'term') { copy(c.products[+b.dataset.i].search || c.products[+b.dataset.i].name, 'Termo copiado'); markDone(c, 'prod'); }
+  else if (a === 'prodlink') markDone(c, 'prod');
+  else if (a === 'pub') setStatus(c, 'publicado');
+  else if (a === 'unpub') setStatus(c, 'aprovado');
+  else if (a === 'delsrc') openSourceDelete(c.source);
+});
+
+function download(c) {
+  const a = $('#dl'); a.href = c.url; a.download = c.file; a.click();
+  toast('Download iniciado'); markDone(c, 'dl');
+}
+function copyTitle(c) { copy(c.title, 'Título copiado'); markDone(c, 'title'); }
+function copyDesc(c) { copy(fullDesc(c), 'Descrição copiada'); markDone(c, 'desc'); }
+
+/* ---------- estado ---------- */
+async function setStatus(c, st) {
+  if (c.status === st) return;
+  const before = c.status; c.status = st;
+  paintFrame(c, st === 'publicado' ? ' taped' : ''); counts(); renderStage(); renderSheet(); applyFilter();
+  try {
+    await api('/api/status', {source: c.source.id, clip: c.id, status: st});
+    toast({revisar: 'Voltou para a revisar', aprovado: before === 'publicado' ? 'Voltou para aprovado' : 'Corte aprovado', publicado: 'Marcado como publicado'}[st]);
+  } catch (e) {
+    c.status = before; paintFrame(c); counts(); renderStage(); renderSheet(); applyFilter();
+    fail('Não deu para salvar o estado', e);
+  }
+}
+document.querySelectorAll('.states button').forEach(b => b.onclick = () => S.cur && setStatus(S.cur, b.dataset.s));
+const toggleApprove = c => setStatus(c, c.status === 'revisar' ? 'aprovado' : 'revisar');
+const togglePublish = c => setStatus(c, c.status === 'publicado' ? 'aprovado' : 'publicado');
+
+/* ---------- confirmação ---------- */
+function confirmBox({title, body, ok, extra = ''}) {
+  const d = $('#confirmDlg');
+  $('#cTitle').textContent = title; $('#cBody').textContent = body; $('#cExtra').innerHTML = extra; $('#cOk').textContent = ok;
+  d.returnValue = '';
+  d.showModal(); $('#cOk').focus();
+  return new Promise(res => d.addEventListener('close', () => res(d.returnValue === 'ok'), {once: true}));
+}
+
+function releaseVideos(pred) {  // Windows não move arquivo aberto: solta o player e as miniaturas
+  if (S.cur && pred(S.cur)) stopPlayer();
+  for (const c of S.list) if (pred(c)) { const v = frameOf(c)?.querySelector('video'); if (v) { v.removeAttribute('src'); v.load(); } }
+}
+
+/* ---------- apagar corte ---------- */
+async function deleteClip(c) {
+  const ok = await confirmBox({title: `Apagar corte ${nn(c.id)}?`, body: `“${c.title}” vai para a lixeira. Dá para restaurar depois.`, ok: 'Apagar corte'});
+  if (!ok) return;
+  const v = visible(), i = v.indexOf(c);
+  const next = v[i + 1] || v[i - 1] || null;
+  const f = frameOf(c);
+  releaseVideos(x => x === c);
+  if (f) { f.classList.add('striking'); }
+  let r;
+  try { r = await api('/api/delete', {source: c.source.id, clip: c.id}); }
+  catch (e) { if (f) f.classList.remove('striking'); renderStage(); return fail('Não deu para apagar o corte', e); }
+  await new Promise(res => setTimeout(res, reduced.matches ? 0 : 300));
+  const s = c.source; s.clips.splice(s.clips.indexOf(c), 1); S.list.splice(S.list.indexOf(c), 1);
+  f?.remove();
+  const l = document.querySelector(`.leader[data-src="${CSS.escape(s.id)}"] .c`);
+  if (l) l.textContent = s.clips.length ? `${s.clips.length} ${s.clips.length > 1 ? 'cortes' : 'corte'}` : 'sem cortes';
+  S.cur = null; select(next, {draw: false}); counts(); applyFilter(); trashCount();
+  const k = keyOf(c);
+  toast('Corte apagado', {undo: () => restoreItem(r.item, k, 'Corte restaurado')});
+}
+
+async function restoreItem(item, selectKey, msg) {
+  try { await api('/api/restore', {item}); await load(selectKey); toast(msg); }
+  catch (e) { fail('Não deu para restaurar', e); }
+}
+
+/* ---------- apagar vídeo de origem ---------- */
+async function openSourceDelete(s) {
+  const extra = s.work_bytes ? `<label class="check"><input type="checkbox" id="alsoWork"><span>Apagar também os arquivos de trabalho (work/${esc(s.id)}, ${fmtBytes(s.work_bytes)}).
+    <strong>Isso é definitivo:</strong> não passa pela lixeira e não dá para restaurar. Para refazer cortes desse vídeo será preciso baixar de novo.</span></label>` : '';
+  const n = s.clips.length;
+  const ok = await confirmBox({
+    title: 'Apagar vídeo de origem?',
+    body: `“${s.title}”: ${n ? `${n} ${n > 1 ? 'cortes vão' : 'corte vai'}` : 'a pasta vai'} para a lixeira (${fmtBytes(s.output_bytes)}). Dá para restaurar depois.`,
+    ok: 'Apagar vídeo de origem', extra});
+  if (!ok) return;
+  const alsoWork = !!$('#alsoWork')?.checked;
+  releaseVideos(c => c.source === s);
+  let r, freed = 0;
+  try {
+    r = await api('/api/delete', {source: s.id});
+    if (alsoWork) freed = (await api('/api/delete-work', {source: s.id})).freed;
+  } catch (e) { await load(); return fail('Não deu para apagar o vídeo de origem', e); }
+  if (S.cur && S.cur.source === s) S.cur = null;
+  await load();
+  toast(freed ? `Vídeo de origem apagado, ${fmtBytes(freed)} liberados` : 'Vídeo de origem apagado',
+    {undo: () => restoreItem(r.item, null, 'Vídeo de origem restaurado')});
+}
+
+/* ---------- lixeira ---------- */
+async function openTrash() {
+  const d = $('#trashDlg');
+  if (!d.open) d.showModal();
+  const body = $('#trashBody'), act = $('#trashActions');
+  let t;
+  try { t = await api('/api/trash'); } catch (e) { body.innerHTML = `<p class="empty-note">Não deu para ler a lixeira: ${esc(e.message)}</p>`; return; }
+  $('#nTrash').textContent = t.items.length || '';
+  const close = '<button class="btn ghost" data-t="close">Fechar</button>';
+  if (!t.items.length) {
+    body.innerHTML = '<p class="empty-note">A lixeira está vazia. Cortes e vídeos apagados ficam aqui até você esvaziar.</p>';
+    act.innerHTML = close; return;
+  }
+  const when = ms => new Date(ms).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'});
+  body.innerHTML = `<ul class="titems">${t.items.map(i => `<li><div class="info">
+      <b>${esc(i.kind === 'source' ? i.title : `${nn(i.clip)}. ${i.title}`)}</b>
+      <span>${i.kind === 'source' ? `vídeo de origem com ${i.clips} ${i.clips === 1 ? 'corte' : 'cortes'}` : `corte de ${esc(i.source_title)}`}, ${fmtBytes(i.bytes)}, apagado em ${when(i.deleted_at)}</span></div>
+      <button class="btn ghost" data-t="restore" data-id="${esc(i.id)}" data-k="${i.kind === 'clip' ? esc(i.source + '/' + i.clip) : ''}" data-kind="${i.kind}">Restaurar</button></li>`).join('')}</ul>`;
+  act.innerHTML = `${close}<button class="btn danger" data-t="empty" data-files="${t.files}" data-bytes="${t.bytes}">Esvaziar lixeira</button>`;
+}
+$('#trashDlg').addEventListener('click', async e => {
+  const b = e.target.closest('[data-t]'); if (!b) return;
+  const t = b.dataset.t;
+  if (t === 'close') $('#trashDlg').close();
+  else if (t === 'restore') {
+    b.disabled = true;
+    try { await api('/api/restore', {item: b.dataset.id}); await load(b.dataset.k || null);
+      toast(b.dataset.kind === 'source' ? 'Vídeo de origem restaurado' : 'Corte restaurado'); }
+    catch (err) { fail('Não deu para restaurar', err); }
+    openTrash();
+  } else if (t === 'empty') {
+    const files = +b.dataset.files, bytes = +b.dataset.bytes;
+    $('#trashActions').innerHTML = `<p style="margin:0 auto 0 0;font-size:14px">Apagar de vez ${files} ${files === 1 ? 'arquivo' : 'arquivos'} (${fmtBytes(bytes)})? Não dá para desfazer.</p>
+      <button class="btn ghost" data-t="cancelEmpty">Cancelar</button><button class="btn danger" data-t="confirmEmpty">Esvaziar lixeira</button>`;
+    $('#trashActions [data-t=cancelEmpty]').focus();
+  } else if (t === 'cancelEmpty') openTrash();
+  else if (t === 'confirmEmpty') {
+    try { const r = await api('/api/trash/empty', {}); toast(`Lixeira esvaziada, ${fmtBytes(r.freed)} liberados`); }
+    catch (err) { fail('Não deu para esvaziar a lixeira', err); }
+    openTrash();
+  }
+});
+
+/* ---------- barra ---------- */
+document.querySelectorAll('.count').forEach(b => b.onclick = () => {
+  S.filter = S.filter === b.dataset.f ? null : b.dataset.f;
+  counts(); applyFilter();
+  if (!S.cur || !matches(S.cur)) select(visible()[0] || null);
+});
+$('#q').addEventListener('input', e => {
+  S.q = e.target.value.trim().toLowerCase(); applyFilter();
+  if (!S.cur || !matches(S.cur)) select(visible()[0] || null, {draw: false});
+});
+$('#trashBtn').onclick = openTrash;
+$('#helpBtn').onclick = () => $('#helpDlg').showModal();
+$('#prev').onclick = () => move(-1);
+$('#next').onclick = () => move(1);
+$('#delBtn').onclick = () => S.cur && deleteClip(S.cur);
+
+/* ---------- teclado ---------- */
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (document.querySelector('dialog[open]')) return;
+  const tag = e.target.tagName;
+  if ((tag === 'INPUT' && !['range', 'checkbox'].includes(e.target.type)) || tag === 'TEXTAREA') { if (e.key === 'Escape') e.target.blur(); return; }
+  const c = S.cur, k = e.key;
+  if (k === '/') { e.preventDefault(); $('#q').focus(); $('#q').select(); return; }
+  if (k === '?') { e.preventDefault(); $('#helpDlg').showModal(); return; }
+  if (e.target.type === 'range' && k.startsWith('Arrow')) return;  // setas ajustam o slider
+  if (k === 'j' || k === 'J' || k === 'ArrowUp') { e.preventDefault(); move(-1); return; }
+  if (k === 'k' || k === 'K' || k === 'ArrowDown') { e.preventDefault(); move(1); return; }
+  if (!c) return;
+  if (k === ' ') {
+    if (tag === 'VIDEO' || (tag === 'BUTTON' && !e.target.classList.contains('frame')) || tag === 'SUMMARY' || tag === 'A') return;
+    e.preventDefault(); player.paused ? player.play() : player.pause(); return;
+  }
+  if (k === 'm' || k === 'M') { e.preventDefault(); $('#mute').click(); return; }
+  if (k === '-' || k === '+' || k === '=') { e.preventDefault(); VOL.v += k === '-' ? -0.1 : 0.1; VOL.m = false; applyVol(); toast(`Volume ${Math.round(VOL.v * 100)}`); return; }
+  const map = {t:() => copyTitle(c), d: () => copyDesc(c), b: () => download(c), a: () => toggleApprove(c), p: () => togglePublish(c)};
+  const fn = map[k.toLowerCase()];
+  if (fn) { e.preventDefault(); fn(); return; }
+  if (k === 'Delete') { e.preventDefault(); deleteClip(c); }
+});
+
+load();
+</script>
+</body></html>

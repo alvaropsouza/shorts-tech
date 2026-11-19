@@ -8,8 +8,11 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
 - `pipeline/prepare.py <url>` (padrão `--lang pt`, conteúdo brasileiro) → `work/<id>/` (source.mp4, words.json, transcript.txt, signals.md)
 - `pipeline/render.py work/<id>` lê `work/<id>/clips.json` → `output/<id>/*.mp4` + `clips.md`
 - `pipeline/frames.py <workdir|video> <tempos...>` → contact sheet JPG para inspeção visual
-- `pipeline/gallery.py` → galeria local em http://localhost:8765 (assistir, copiar título/descrição/
-  hashtags, links de produto Shopee/ML, marcar publicado → `output/<id>/published.json`)
+- `pipeline/gallery.py` → galeria "mesa de corte" em http://localhost:8765 (UI em
+  `pipeline/gallery_ui/index.html`): fila em tira de filme, ficha de publicação em passos,
+  estados revisar/aprovado/publicado → `output/<id>/status.json` (migra `published.json`),
+  atalhos (`?`), apagar corte/vídeo → `output/.lixeira/` com restaurar; `work/<id>` só é
+  apagado se marcado (definitivo)
 - `pipeline/discover.py` (config `discover.json`) → `work/discover/<data>.md|json`: ranking de
   vídeos-fonte em alta (heat = views/dia, outlier vs mediana do canal). Skill `/trends` interpreta.
 
