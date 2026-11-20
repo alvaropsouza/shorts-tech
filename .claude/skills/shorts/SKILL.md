@@ -96,13 +96,14 @@ Para cada candidato, avalie a rubrica (0–100):
 |---|---|---|
 | **Gancho (0–3 s)** | 25 | Primeira frase prende sozinha: afirmação forte/polêmica, número surpreendente, pergunta intrigante, conflito, "o erro que…", começo de história com tensão. Nunca começar com "então", "e aí", "tipo", "né", respiração, ou no meio do raciocínio. |
 | **Autossuficiente** | 20 | Faz sentido sem o resto do vídeo. Sem "como eu disse antes", pronomes sem referente, piadas internas sem setup. |
-| **Arco + payoff** | 20 | Setup → tensão → recompensa (conclusão, punchline, revelação, dica). **Termina logo após o payoff** — nada de rabo. Final que "fecha" ou que faz loop com o início é ótimo. |
+| **Arco + payoff** | 20 | Setup → tensão → recompensa (conclusão, punchline, revelação, dica). **Termina logo após o payoff** — nada de rabo. Final que "fecha" ou que faz loop com o início é ótimo. **Meio sustenta:** entre 20 e 35 s acontece algo novo (virada, detalhe surpreendente, pergunta, número, mini-revelação) — explicação contínua sem novidade nessa faixa perde metade da audiência. |
 | **Valor / emoção** | 20 | Insight prático, fato contraintuitivo, história pessoal, humor, indignação, vulnerabilidade, opinião contrária ao senso comum, frase citável. Algo que a pessoa comentaria ou mandaria pra alguém. |
 | **Sinais de audiência** | 15 | Bate com pico do heatmap "Mais repetidos" (sinal mais forte que existe — é a audiência real), pico de energia, risadas, ritmo acelerado. Tema em alta para o público do canal. |
 
 Regras de duração: alvo **60–90 s** de fala final (preferência do usuário: cortes curtos
 demais não agradam). Os silêncios serão removidos — conte ~10% menos que o trecho bruto.
-Mínimo ~45 s. Até ~2 min se a história segurar sozinha do começo ao fim. Para chegar lá
+Mínimo ~45 s. Até ~2 min se a história segurar sozinha do começo ao fim — duração nunca
+vale mais que meio firme (ver "Segunda metade" no passo 4). Para chegar lá
 sem enrolação: inclua o contexto/pergunta que puxa o assunto, a continuação natural
 (exemplo, analogia, desdobramento) e **junte momentos vizinhos do mesmo tema num arco só**
 (ex.: duas perguntas seguidas sobre hackers viram um corte) em vez de entregar dois
@@ -125,6 +126,14 @@ a conta com corte fraco.
 - **Remover enrolação**: use vários `segments` para pular digressões, repetições,
   "deixa eu pensar", interrupções e falsos começos — cortando sempre em fronteira de frase,
   sem mudar o sentido do que a pessoa disse.
+- **Segunda metade (retenção medida: média caiu em ~29 s de 57 s)**: leia o corte pelo
+  relógio da edição final e confira 20–35 s. Se ali só tem contexto/explicação, (a) tire o
+  trecho morno com `segments` (exemplo repetido, ressalva, "deixa eu explicar"), (b) puxe
+  para essa faixa a virada ou o detalhe mais forte que vinha depois, ou (c) deixe uma
+  pergunta em aberto antes dela ("e aí vem a parte estranha…") que só o final responde.
+  Nenhum trecho > ~15 s sem uma informação nova. O payoff prometido no gancho fica para o
+  fim, mas o meio precisa de uma recompensa parcial. Se não der, prefira o corte mais curto
+  (45–55 s) a esticar até 60–90 s com meio morno.
 - **Cold open (opcional, com moderação)**: se a frase mais forte está no meio, ela pode
   vir primeiro como teaser (segmento 1) e depois o contexto (segmentos seguintes) —
   só quando ficar natural e não descontextualizar. O render respeita a ordem de `segments`
@@ -197,7 +206,8 @@ O render confere cada ponto de corte no áudio real (o Whisper erra ~100 ms) e o
 fala quando cairia em som — nunca para dentro de palavra deixada de fora; `--no-snap` desliga.
 Loudness em duas passadas (-14 LUFS, ganho linear).
 Opções: `--max-gap 0.35` (silêncio máximo mantido; menor = mais frenético),
-`--punch 1.12` (zoom alternado nos jump cuts; `1` desliga), `--upper` (legenda caixa alta),
+`--punch 1.12` (zoom alternado nos jump cuts, mais frequente em 15–40 s; `1` desliga; trecho
+parado > 4,5 s ganha aproxima/afasta lento sozinho — `results.json` → `static_max_s`, `push_ins`), `--upper` (legenda caixa alta),
 `--caption-y 1340`, `--no-captions`. Rode em background se forem muitos cortes.
 No fim o render escolhe 3 quadros de capa por corte (`pipeline/thumbs.py`: rosto nítido,
 frontal, olhos abertos) → `output/<id>/capas/` + `thumbs.json`; `--no-thumbs` desliga.

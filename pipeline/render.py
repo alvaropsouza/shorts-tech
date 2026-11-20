@@ -6,7 +6,9 @@ For each clip:
     with a smooth, mostly-still virtual camera; hard-cuts on speaker change
   * falls back to "fit" (full frame over blurred background) when nobody is
     on screen (slides, screen share, b-roll)
-  * subtle alternate punch-in zoom on jump cuts to hide them
+  * subtle alternate punch-in zoom on jump cuts to hide them (more eager at 15–40 s)
+  * slow push-in on any stretch with no visual change for > STATIC_MAX s (static podcast
+    shots): retention drops in the middle of ~1 min Shorts when the picture sits still
   * animated word-by-word captions + optional hook title in the first seconds
   * loudness normalized to -14 LUFS (YouTube target)
 
@@ -273,6 +275,11 @@ CUT_BURST = 0.4     # s: per-frame cuts closer than this are one transition (or 
 FLASH = 0.3         # s: shots shorter than this inside a kept stretch are frozen over (see flash_plan)
 BIG_FACE = 0.30     # face width / crop width above which a shot is already a close-up: no punch-in
 HEAD_UP = 0.95      # top of the head (hair) above the face-box center, in face widths
+STATIC_MAX = 4.5    # s without any visual change (camera cut, zoom step, reframe) before a push-in
+DRIFT = 0.07        # push-in over such a stretch (zoom 1 → 1.07), smoothstep
+DRIFT_CLOSE = 0.035 # same on a close-up (face already big: keep the head in)
+DRIFT_PART = 6.0    # s: a longer still stretch alternates push-in / pull-out
+MID = (15.0, 40.0)  # where viewers drop off in ~1 min Shorts: punch-in on jump cuts sooner
 
 
 def _scene_sig(frame: np.ndarray):
@@ -574,7 +581,7 @@ def plan_camera(samples: list[dict], tl: Timeline, W: int, H: int, layout: str,
             if z != 1.0:
                 last_change = t
             z = 1.0
-        elif punch > 1.0 and same_shot and t - last_change >= 3.0:
+        elif punch > 1.0 and same_shot and t - last_change >= (2.0 if MID[0] <= t <= MID[1] else 3.0):
             z = punch if z == 1.0 else 1.0
             last_change = t
         zooms.append(z)
@@ -621,6 +628,36 @@ class Composer:
             self.cw0, self.ch0 = float(W), W * 16 / 9
         self.prev_px: np.ndarray | None = None
         self.cut_seen = -1
+        self._static_spans()
+
+    def _static_spans(self) -> None:
+        """Stretches with no visual change (source camera cut, punch-in step, reframe on another
+        target or layout): the long ones get a slow push-in (drift)."""
+        p, tl = self.plan, self.tl
+        n = len(p.mode)
+        gt = p.grid_t if len(p.grid_t) == n else np.arange(n) / SAMPLE_FPS
+        ch = {0.0, float(tl.duration)}
+        ch.update(float(c) for c in (self.cuts if self.cuts is not None else []))
+        ch.update(float(tl.out_starts[i]) for i in range(1, len(tl.keeps))
+                  if p.zoom_per_keep[i] != p.zoom_per_keep[i - 1])
+        ch.update(float(gt[k]) for k in range(1, n) if p.run[k] != p.run[k - 1] or p.mode[k] != p.mode[k - 1])
+        pts = sorted(x for x in ch if 0 <= x <= tl.duration)
+        spans = list(zip(pts, pts[1:]))
+        self.static_max = max((b - a for a, b in spans), default=0.0)
+        self.drift_spans = [(a, b) for a, b in spans if b - a > STATIC_MAX]
+
+    def _drift(self, t: float, close: bool) -> float:
+        """Zoom factor of the slow push: a long still stretch is split into ~DRIFT_PART s parts
+        that alternate in and out (continuous, no jump), so something moves every few seconds."""
+        for a, b in self.drift_spans:
+            if a <= t < b:
+                parts = max(1, round((b - a) / DRIFT_PART))
+                k, x = divmod((t - a) / (b - a) * parts, 1.0)
+                x = x * x * (3 - 2 * x)
+                if int(k) % 2:
+                    x = 1 - x
+                return 1.0 + (DRIFT_CLOSE if close else DRIFT) * x
+        return 1.0
 
     def _state(self, t: float, frame: np.ndarray):
         p = self.plan
@@ -667,6 +704,7 @@ class Composer:
         if mode == 1:
             return self._fit(frame)
         z = self.plan.zoom_per_keep[self.tl.interval_at(t)]
+        z *= self._drift(t, fw > BIG_FACE * self.cw0)
         cw, ch = self.cw0 / z, self.ch0 / z
         x = min(max(cx - cw / 2, 0), self.W - cw)
         y = cy - ch * 0.40
@@ -999,7 +1037,8 @@ def render_clip(src: Path, words: list[dict], clip: dict, out_dir: Path, tmp: Pa
             "removed_silence_s": round(sum(e - s for s, e in segs) - tl.duration, 2),
             "jump_cuts": len(keeps) - 1, "speaker_switches": plan.switches, "camera_cuts": len(cuts),
             "cuts_on_sound": snap.get("on_sound_after"),
-            "fit_layout_share": round(fit_share, 2), "qa": qa}
+            "fit_layout_share": round(fit_share, 2),
+            "static_max_s": round(comp.static_max, 1), "push_ins": len(comp.drift_spans), "qa": qa}
 
 
 # words a finished thought practically never ends on (Whisper often drops the final period,
