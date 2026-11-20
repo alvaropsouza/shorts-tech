@@ -1,0 +1,278 @@
+// Mesa de corte: lista de cortes do vídeo, player, barra de revisão, apagar, menu "⋯ Vídeo".
+import {$, $$, esc, nn, fmtDur, fmtBytes, plural, api, toast, fail, confirmBox, askNotify, reduced, active, showMenu, ytUrl} from './util.js';
+import {S, D, UI, STATE_LABEL, keyOf, find, srcOf, warnings, matches, visible, setData, oldAudio} from './state.js';
+import {player, applyVol, stopPlayer} from './player.js';
+import {renderPanel, watchThumbs} from './sheet.js';
+import {openEditor} from './editor.js';
+import {kickPoll, openReport} from './tasks.js';
+import {goHome} from './nav.js';
+import {renderHome} from './home.js';
+import {loadDisc} from './discover.js';
+
+/* ---------- carga ---------- */
+export async function load(selectKey) {
+  let data;
+  try { data = await api('/api/shorts'); }
+  catch (e) { $('#blank').textContent = `Não deu para ler os cortes (${e.message}). Confira se o gallery.py está rodando e recarregue.`; return; }
+  const prevKey = S.cur && keyOf(S.cur);
+  setData(data);
+  S.cur = null;
+  if (S.src && !srcOf(S.src)?.clips.length && UI.view === 'desk') { S.src = null; goHome(); }
+  renderClips(); counts(); trashCount();
+  select((selectKey && find(selectKey)) || (prevKey && find(prevKey)) || visible()[0] || null, {scroll: false});
+  watchThumbs();
+  if (UI.view === 'home') renderHome();
+}
+
+export async function trashCount() {
+  try { const t = await api('/api/trash'); $('#nTrash').textContent = t.items.length || ''; } catch {}
+}
+
+/* ---------- lista de cortes ---------- */
+const rowOf = c => c && document.querySelector(`.crow[data-key="${CSS.escape(keyOf(c))}"]`);
+
+function rowHtml(c) {
+  const w = warnings(c), r = c.render, th = (c.thumbs || [])[0];
+  const pic = th ? `<img src="${th.url}" alt="" loading="lazy">` : `<video muted preload="metadata" src="${c.url}#t=1"></video>`;
+  const rr = active(r) ? `<span class="rr">${r.status === 'queued' ? 'na fila' : `renderizando ${r.progress && r.progress.pct != null ? r.progress.pct + '%' : '…'}`}</span>`
+    : r && r.status === 'error' ? '<span class="wn">render falhou</span>' : '';
+  return `<span class="th">${pic}</span><span class="bd">
+      <span class="top"><span class="num">${nn(c.id)}</span><span>${fmtDur(c.duration)}</span>${c.kind === 'produto' ? '<span>· produto</span>' : ''}</span>
+      <span class="t">${esc(c.title)}</span>
+      <span class="ft"><span class="pill ${c.status}">${STATE_LABEL[c.status]}</span>${w.length ? `<span class="wn" title="${esc(w.join('\n'))}">! ${w.length > 1 ? w.length + ' avisos' : 'aviso'}</span>` : ''}${rr}</span></span>`;
+}
+
+export function renderClips() {
+  const box = $('#clips');
+  const s = srcOf(S.src);
+  if (!s) { box.innerHTML = '<p class="none">Nenhum vídeo aberto.</p>'; return; }
+  const v = visible();
+  box.innerHTML = `<div class="hd"><b>Cortes</b><span>${v.length === s.clips.length ? plural(s.clips.length, 'corte', 'cortes') : `${v.length} de ${s.clips.length}`}</span></div>`
+    + v.map(c => `<button class="crow st-${c.status}" data-key="${esc(keyOf(c))}" aria-current="${S.cur === c}">${rowHtml(c)}</button>`).join('')
+    + (v.length ? '' : '<p class="none">Nenhum corte com esse filtro. Clique em “Todos” ou limpe a busca.</p>');
+}
+export function paintRow(c) {
+  const r = rowOf(c); if (!r) return;
+  r.className = `crow st-${c.status}`; r.setAttribute('aria-current', String(S.cur === c));
+  const th = r.querySelector('.th');  // mantém a miniatura (não recarrega o vídeo)
+  const tmp = document.createElement('div'); tmp.innerHTML = rowHtml(c);
+  r.querySelector('.bd').replaceWith(tmp.querySelector('.bd'));
+  if (!th.querySelector('img') && (c.thumbs || [])[0]) th.replaceWith(tmp.querySelector('.th'));
+}
+$('#clips').addEventListener('click', e => {
+  const r = e.target.closest('.crow'); if (!r) return;
+  const c = find(r.dataset.key); if (c) select(c, {scroll: false});
+});
+
+export function counts() {
+  const mine = S.list.filter(c => !S.src || c.source.id === S.src);
+  const by = st => mine.filter(c => c.status === st).length;
+  $('#nAll').textContent = mine.length;
+  $('#nRev').textContent = by('revisar'); $('#nApr').textContent = by('aprovado'); $('#nPub').textContent = by('publicado');
+  const nw = mine.filter(c => warnings(c).length).length;
+  $('#nWarn').textContent = nw; $('#warnCount').hidden = !nw;
+  if (!nw && S.filter === 'aviso') S.filter = '';  // avisos resolvidos: não deixa o filtro preso em zero
+  $$('.filters button').forEach(b => b.setAttribute('aria-pressed', String((S.filter || '') === b.dataset.f)));
+  const go = S.list.filter(c => c.status !== 'revisar'), np = go.filter(c => c.kind === 'produto').length;
+  const mix = $('#mix'); mix.hidden = !go.length;
+  if (go.length) {
+    const pct = Math.round(np / go.length * 100);
+    mix.innerHTML = `<b>${pct}%</b> produto`;
+    mix.classList.toggle('off', pct < 20 || pct > 40);
+    mix.title = `${np} de ${go.length} cortes aprovados/publicados (todos os vídeos) são de produto. Meta do canal: ~30% produto, 70% conteúdo.`;
+  }
+}
+$$('.filters button').forEach(b => b.onclick = () => setFilter(b.dataset.f));
+export function setFilter(f) {
+  S.filter = f; counts(); renderClips();
+  if (!S.cur || !matches(S.cur)) select(visible()[0] || null);
+}
+$('#q').addEventListener('input', e => {
+  S.q = e.target.value.trim().toLowerCase(); renderClips();
+  if (!S.cur || !matches(S.cur)) select(visible()[0] || null, {scroll: false});
+});
+
+/* ---------- seleção ---------- */
+export function select(c, {scroll = true} = {}) {
+  const old = S.cur; S.cur = c;
+  if (old && old !== c) paintRow(old);
+  if (c) {
+    paintRow(c);
+    const r = rowOf(c);
+    if (r && scroll) r.scrollIntoView({block: 'nearest', inline: 'center', behavior: reduced.matches ? 'auto' : 'smooth'});
+  }
+  renderStage(); renderPanel();
+}
+export function move(d) {
+  const v = visible(); if (!v.length) return;
+  let i = v.indexOf(S.cur);
+  i = i < 0 ? 0 : Math.max(0, Math.min(v.length - 1, i + d));
+  if (v[i] !== S.cur) select(v[i]);
+}
+$('#prev').onclick = () => move(-1);
+$('#next').onclick = () => move(1);
+
+/* ---------- palco ---------- */
+export function renderStage() {
+  const c = S.cur, blank = $('#blank');
+  $('#review').hidden = !c;
+  if (!c) {
+    stopPlayer(); player.hidden = true; blank.hidden = false;
+    blank.textContent = S.list.length ? 'Nenhum corte com esse filtro.' : 'Nenhum corte ainda. Na lista de vídeos, cole um link e clique em Preparar e cortar.';
+    return;
+  }
+  const r = c.render, busy = active(r);
+  if (busy) {  // renderizando de novo: o arquivo vai ser trocado, não dá para tocar
+    if (player.dataset.key) stopPlayer();
+    player.hidden = true; blank.hidden = false;
+    const pr = r.progress || {};
+    blank.innerHTML = `<div class="rendering">${r.status === 'queued' ? 'Na fila para renderizar (espera a GPU)…'
+      : `Renderizando de novo: ${esc(pr.label || 'começando')}${pr.pct != null ? ` ${pr.pct}%` : '…'}`}<div class="prog"><i style="width:${pr.overall || 2}%"></i></div></div>`;
+  } else {
+    blank.hidden = true; player.hidden = false;
+    if (player.dataset.key !== c.url) { player.src = c.url; player.dataset.key = c.url; applyVol(false); }
+  }
+  $$('.states button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.s === c.status)));
+  $('#trimBtn').disabled = busy || !(c.segments && c.segments.length);
+}
+$('#trimBtn').onclick = () => S.cur && openEditor(S.cur);
+
+/* ---------- estado ---------- */
+export async function setStatus(c, st) {
+  if (c.status === st) return;
+  const before = c.status; c.status = st;
+  const redraw = () => { paintRow(c); counts(); renderStage(); renderPanel(); };
+  redraw();
+  try {
+    await api('/api/status', {source: c.source.id, clip: c.id, status: st});
+    toast({revisar: 'Voltou para a revisar', aprovado: before === 'publicado' ? 'Voltou para aprovado' : 'Corte aprovado', publicado: 'Marcado como publicado'}[st]);
+    if (S.filter && S.cur === c && !matches(c)) { renderClips(); select(visible()[0] || null); }
+  } catch (e) { c.status = before; redraw(); fail('Não deu para salvar o estado', e); }
+}
+$$('.states button').forEach(b => b.onclick = () => {
+  if (!S.cur) return;
+  if (b.dataset.s === 'aprovado' && S.cur.status === 'revisar') toggleApprove(S.cur, true); else setStatus(S.cur, b.dataset.s);
+});
+export function toggleApprove(c, advance = false) {
+  if (c.status !== 'revisar') return setStatus(c, 'revisar');
+  const v = visible(), i = v.indexOf(c);
+  const next = advance && ([...v.slice(i + 1), ...v.slice(0, Math.max(i, 0))].find(x => x.status === 'revisar') || null);
+  setStatus(c, 'aprovado');
+  if (next) select(next);
+}
+export const togglePublish = c => setStatus(c, c.status === 'publicado' ? 'aprovado' : 'publicado');
+
+/* ---------- renderizar / apagar ---------- */
+export function releaseVideos(pred) {  // Windows não sobrescreve nem move arquivo aberto: solta player e miniaturas
+  if (S.cur && pred(S.cur)) stopPlayer();
+  for (const c of S.list) if (pred(c)) { const v = rowOf(c)?.querySelector('video'); if (v) { v.removeAttribute('src'); v.load(); } }
+}
+export async function startRender(c, call, after) {
+  askNotify();
+  releaseVideos(x => x === c);
+  try {
+    const r = await call();
+    c.render = r.job; if (after) after();
+    paintRow(c); counts(); renderStage(); renderPanel();
+    toast('Renderizando o corte de novo. Aviso quando acabar.');
+    kickPoll();
+  } catch (e) { renderStage(); fail('Não deu para renderizar', e); }
+}
+export const rerenderOne = c => startRender(c, () => api('/api/rerender', {source: c.source.id, clip: c.id}));
+
+export async function deleteClip(c) {
+  const ok = await confirmBox({title: `Apagar corte ${nn(c.id)}?`, body: `“${c.title}” vai para a lixeira. Dá para restaurar depois.`, ok: 'Apagar corte'});
+  if (!ok) return;
+  const v = visible(), i = v.indexOf(c), next = v[i + 1] || v[i - 1] || null;
+  const row = rowOf(c);
+  releaseVideos(x => x === c);
+  row?.classList.add('striking');
+  let r;
+  try { r = await api('/api/delete', {source: c.source.id, clip: c.id}); }
+  catch (e) { row?.classList.remove('striking'); renderStage(); return fail('Não deu para apagar o corte', e); }
+  const s = c.source, k = keyOf(c);
+  s.clips.splice(s.clips.indexOf(c), 1); S.list.splice(S.list.indexOf(c), 1);
+  S.cur = null; renderClips(); counts(); select(next, {scroll: false}); trashCount();
+  if (!s.clips.length) goHome();
+  toast('Corte apagado', {undo: () => restoreItem(r.item, k, 'Corte restaurado')});
+}
+$('#delBtn').onclick = () => S.cur && deleteClip(S.cur);
+
+export async function restoreItem(item, selectKey, msg) {
+  try { await api('/api/restore', {item}); await load(selectKey); toast(msg); }
+  catch (e) { fail('Não deu para restaurar', e); }
+}
+
+// Excluir um vídeo leva tudo junto (cortes, capas, download, transcrição/legendas) para a lixeira.
+export async function deleteVideo(v) {
+  const n = v.clips ? v.clips.length : 0, size = (v.output_bytes || 0) + (v.work_bytes || 0);
+  if (v.prepared === false && !n && !size && !(v.job && ['running', 'queued', 'waiting'].includes(v.job.status))) {
+    try { await api('/api/delete-video', {source: v.id}); } catch (e) { return fail('Não deu para remover', e); }
+    if (D.data) loadDisc();
+    return toast('Removido da lista (não havia nada baixado)');
+  }
+  const parts = [n ? `${plural(n, 'corte', 'cortes')} e capas` : null, 'o vídeo baixado', 'a transcrição e as legendas'].filter(Boolean);
+  const ok = await confirmBox({title: 'Excluir vídeo?',
+    body: `“${v.title}”: ${parts.join(', ')} vão para a lixeira${size ? ` (${fmtBytes(size)})` : ''}. Dá para restaurar; o espaço só é liberado ao esvaziar a lixeira.`,
+    ok: 'Excluir vídeo'});
+  if (!ok) return;
+  releaseVideos(c => c.source.id === v.id);
+  let r;
+  try { r = await api('/api/delete-video', {source: v.id}); }
+  catch (e) { await load(); return fail('Não deu para excluir o vídeo', e); }
+  if (S.src === v.id) goHome();
+  await load();
+  if (D.data) loadDisc();
+  if (!r.item) return toast('Removido da lista (não havia nada baixado)');
+  toast('Vídeo excluído', {undo: () => restoreItem(r.item, null, 'Vídeo restaurado').then(() => D.data && loadDisc())});
+}
+
+export async function rerenderAll(s) {
+  const todo = s.clips.filter(c => c.status !== 'publicado'), pub = s.clips.length - todo.length;
+  const ok = await confirmBox({title: 'Renderizar de novo?', danger: false,
+    body: `${todo.length} ${todo.length > 1 ? 'cortes entram' : 'corte entra'} na fila da GPU com o pipeline atual (uns minutos cada). Trechos, títulos e estados ficam como estão${pub ? `; ${plural(pub, 'publicado não muda', 'publicados não mudam')}` : ''}.`,
+    ok: 'Renderizar'});
+  if (!ok) return;
+  askNotify();
+  const ids = new Set(todo.map(c => c.id));
+  releaseVideos(c => c.source.id === s.id && ids.has(c.id));
+  let r;
+  try { r = await api('/api/rerender-all', {source: s.id}); }
+  catch (e) { return fail('Não deu para renderizar', e); }
+  await load(S.cur ? keyOf(S.cur) : null);
+  kickPoll();
+  toast(`${plural(r.queued.length, 'corte na fila', 'cortes na fila')}. Aviso quando acabar.`);
+}
+
+export async function freeSource(s) {
+  const ok = await confirmBox({title: 'Apagar o vídeo baixado?',
+    body: `Apaga work/${s.id}/source.mp4 (${fmtBytes(s.source_bytes)}) de vez, sem lixeira. Os cortes, capas e a transcrição ficam. Para ajustar trechos ou renderizar de novo, vai precisar preparar o vídeo de novo (baixa outra vez).`,
+    ok: `Liberar ${fmtBytes(s.source_bytes)}`});
+  if (!ok) return;
+  let r;
+  try { r = await api('/api/delete-source', {source: s.id}); }
+  catch (e) { return fail('Não deu para apagar', e); }
+  await load(S.cur ? keyOf(S.cur) : null);
+  toast(`${fmtBytes(r.freed)} liberados`);
+}
+
+/* ---------- menu ⋯ Vídeo ---------- */
+$('#vmenuBtn').onclick = e => {
+  const s = srcOf(S.src); if (!s) return;
+  const todo = s.clips.filter(c => c.status !== 'publicado').length, old = oldAudio(s);
+  const allPub = s.clips.every(c => c.status === 'publicado');
+  showMenu(e.currentTarget, `
+    <button data-mi="rerender"${!s.source_bytes || !todo ? ' disabled' : ''}>Renderizar ${todo > 1 ? `os ${todo} cortes` : 'o corte'} de novo<small>${!s.source_bytes ? 'sem o vídeo baixado' : old ? `${old} com áudio antigo` : 'publicados ficam'}</small></button>
+    <button data-mi="free"${!s.source_bytes ? ' disabled' : ''}>Liberar o vídeo baixado<small>${s.source_bytes ? fmtBytes(s.source_bytes) + (allPub ? ' · tudo publicado' : '') : 'já liberado'}</small></button>
+    <hr>
+    <a data-mi="yt" href="${esc(s.url || ytUrl(s.id))}" target="_blank" rel="noopener">Abrir no YouTube<small>↗</small></a>
+    <button data-mi="report">Relatório do Claude</button>
+    <hr>
+    <button data-mi="del" class="danger">Excluir vídeo…<small>vai para a lixeira</small></button>`, a => {
+    if (a === 'rerender') rerenderAll(s);
+    else if (a === 'free') freeSource(s);
+    else if (a === 'report') openReport(s.id, s.title);
+    else if (a === 'del') deleteVideo(s);
+  });
+};
+

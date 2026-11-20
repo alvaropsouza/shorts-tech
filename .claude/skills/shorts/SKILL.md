@@ -125,7 +125,8 @@ a conta com corte fraco.
   sem mudar o sentido do que a pessoa disse.
 - **Cold open (opcional, com moderação)**: se a frase mais forte está no meio, ela pode
   vir primeiro como teaser (segmento 1) e depois o contexto (segmentos seguintes) —
-  só quando ficar natural e não descontextualizar.
+  só quando ficar natural e não descontextualizar. O render respeita a ordem de `segments`
+  (sem sobreposição entre eles).
 - **hook_text**: **padrão `null`** — o usuário prefere os Shorts sem título na tela
   (o gancho é a própria fala). Só preencha se o usuário pedir. Se pedir: 3–8 palavras,
   lacuna de curiosidade, honesto, sem repetir a primeira frase falada.
@@ -189,6 +190,9 @@ Idioma de título/descrição/hook = idioma do vídeo (PT-BR por padrão).
 .venv/Scripts/python.exe pipeline/render.py work/<id>
 .venv/Scripts/python.exe pipeline/render.py work/<id> --only 2,5      # refazer alguns
 ```
+O render confere cada ponto de corte no áudio real (o Whisper erra ~100 ms) e o afasta da
+fala quando cairia em som — nunca para dentro de palavra deixada de fora; `--no-snap` desliga.
+Loudness em duas passadas (-14 LUFS, ganho linear).
 Opções: `--max-gap 0.35` (silêncio máximo mantido; menor = mais frenético),
 `--punch 1.12` (zoom alternado nos jump cuts; `1` desliga), `--upper` (legenda caixa alta),
 `--caption-y 1340`, `--no-captions`. Rode em background se forem muitos cortes.
@@ -204,7 +208,10 @@ Para cada Short gerado, faça contact sheet do arquivo final em 4–6 pontos
 ```
 Verifique: rosto enquadrado e não cortado, legenda legível e não cobrindo o rosto,
 hook visível, layout certo. Leia `output/<id>/results.json` (duração, jump cuts,
-trocas de falante, `fit_layout_share`). Se algo estiver errado, ajuste `clips.json`
+trocas de falante, `fit_layout_share`, `cuts_on_sound`) e **resolva todo item de `qa`**
+(o render também imprime `[qa] ...`): começa com "então/né/tipo", termina em "de/que/mas"
+(frase cortada), duração fora do alvo, muitas palavras de transcrição incerta. A galeria
+mostra esses avisos ao usuário — corte entregue com `qa` pendente precisa de justificativa. Se algo estiver errado, ajuste `clips.json`
 (segments/layout/hook) ou flags e re-renderize só aquele corte com `--only`.
 
 ### 8. Entregar

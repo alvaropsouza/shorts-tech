@@ -10,7 +10,8 @@ aprovado → publicado) lives in output/<id>/status.json (old published.json is 
 
 Deleting never removes files directly: clips and whole sources go to output/.lixeira/,
 from where they can be restored. The only permanent delete is work/<id>/ (optional,
-explicit) and "Esvaziar lixeira". Page lives in pipeline/gallery_ui/index.html.
+explicit) and "Esvaziar lixeira". Page lives in pipeline/gallery_ui/ (index.html + css/ + js/
+ES modules, no build step; served under /ui/).
 
 "Descobrir" tab: shows the latest work/discover/<stamp>.json ranking, runs discover.py and
 prepare.py as background jobs (one prepare at a time: GPU), hides videos
@@ -123,6 +124,25 @@ def _thumbs(vid: str, out_dir: Path, items: list) -> list[dict]:
     return res
 
 
+_RATE_CACHE: dict[tuple[str, float], int | None] = {}
+
+
+def _audio_rate(f: Path) -> int | None:
+    """Sample rate of the clip's audio (cached per file+mtime): clips rendered before
+    2026-11-19 came out at 96 kHz, which some apps resample badly."""
+    key = (str(f), f.stat().st_mtime)
+    if key not in _RATE_CACHE:
+        try:
+            out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+                                  "stream=sample_rate", "-of", "csv=p=0", str(f)],
+                                 capture_output=True, text=True, timeout=10,
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.strip()
+            _RATE_CACHE[key] = int(out) if out.isdigit() else None
+        except (OSError, subprocess.SubprocessError):
+            _RATE_CACHE[key] = None
+    return _RATE_CACHE[key]
+
+
 def collect() -> list[dict]:
     perm = permissions()
     sources = []
@@ -142,6 +162,11 @@ def collect() -> list[dict]:
                 continue
             c = clips.get(cid, {})
             rj = JOBS.get(f"render:{vid}:{int(cid)}")
+            qa = list(r.get("qa") or [])
+            rate = _audio_rate(f)
+            old_audio = bool(rate and rate > 48000)
+            if old_audio:
+                qa.append(f"Áudio antigo ({rate // 1000} kHz): renderize de novo para sair em 48 kHz")
             items.append({
                 "id": int(cid), "file": f.name,
                 "url": f"/video/{quote(vid)}/{quote(f.name)}?v={int(f.stat().st_mtime)}",
@@ -152,17 +177,19 @@ def collect() -> list[dict]:
                 "description": c.get("description", ""), "hashtags": c.get("hashtags", []),
                 "score": c.get("score"), "kind": kinds.get(cid) or c.get("kind", "conteudo"),
                 "why": c.get("why", ""), "products": c.get("products", []),
-                "music": c.get("music"), "status": status.get(cid, "revisar"),
+                "music": c.get("music"), "status": status.get(cid, "revisar"), "qa": qa, "old_audio": old_audio,
                 "thumbs": _thumbs(vid, out_dir, thumbs.get(cid, [])),
             })
         channel = info.get("channel") or info.get("uploader") or ""
         work = WORK / vid
+        src = work / "source.mp4"
         sources.append({
             "id": vid, "title": info.get("title") or vid, "channel": channel, "theme": video_theme_id(vid),
             "url": info.get("webpage_url") or f"https://www.youtube.com/watch?v={vid}",
             "permission": perm.get(channel.strip().lower(), "?"),
             "output_bytes": _size(out_dir),
             "work_bytes": _size(work) if work.is_dir() else 0,
+            "source_bytes": src.stat().st_size if src.is_file() else 0,
             "clips": items,
         })
         missing = [str(i["id"]) for i in items if not i["thumbs"] and not i["render"]]
@@ -395,6 +422,8 @@ class Job:
         self.result_ok: bool | None = None  # set by a parser that sees an explicit final verdict
         self.attempt = 0
         self.bot = False
+        self.limited = False  # Claude usage limit hit (/shorts): waits for the reset and runs again
+        self.limit_reset: float | None = None
         self.retry_at: float | None = None
         self.timer: threading.Timer | None = None
         self.cookies_mtime = _cookies_mtime()
@@ -402,6 +431,7 @@ class Job:
     def start(self) -> None:
         self.attempt += 1
         self.bot, self.retry_at, self.rc, self.ended, self.result_ok = False, None, None, None, None
+        self.limited, self.limit_reset = False, None
         self.cookies_mtime = _cookies_mtime()
         if self.attempt > 1:
             self.lines.append(f"— nova tentativa ({self.attempt}/{MAX_TRIES}) —")
@@ -492,6 +522,12 @@ class Job:
                 LAST_BOT.update(time=self.ended, cookies_mtime=_cookies_mtime())
                 if self.kind == "prepare" and self.attempt < MAX_TRIES:
                     self.wait(RETRY_DELAYS[self.attempt - 1])
+            elif self.limited and self.rc != 0 and self.attempt < LIMIT_TRIES:
+                # limite de 5 h / semanal do Claude: roda de novo logo depois do reset
+                reset = self.limit_reset or (time.time() + 30 * 60)
+                self.wait(max(60.0, reset - time.time() + 90), note=False)
+                self.lines.append("Limite de uso do Claude atingido. Gera de novo sozinho às "
+                                  f"{time.strftime('%H:%M', time.localtime(self.retry_at))}.")
             if self.on_done and self.status in ("ok", "error"):
                 try:
                     self.on_done(self)
@@ -543,7 +579,7 @@ class Job:
             prog = PROGRESS.get(self.kind, lambda _l: None)(self.lines)
         return {"key": self.key, "kind": self.kind, "title": self.title, "status": self.status,
                 "started": self.started, "ended": self.ended, "rc": self.rc,
-                "lines": list(self.lines)[-tail:], "bot": self.bot,
+                "lines": list(self.lines)[-tail:], "bot": self.bot, "limited": self.limited,
                 "attempt": self.attempt, "max_tries": MAX_TRIES, "retry_at": self.retry_at,
                 "vid": self.meta.get("vid"), "clip": self.meta.get("clip"), "progress": prog}
 
@@ -638,6 +674,7 @@ GROUPS = {"shorts": "gpu", "render": "gpu"}  # mesma fila: os dois usam a GPU (r
 JOBS: dict[str, Job] = {}
 JOBS_LOCK = threading.Lock()
 MAX_TRIES = 3
+LIMIT_TRIES = 4  # /shorts: tentativas seguidas barradas pelo limite de uso do Claude
 RETRY_DELAYS = (20 * 60, 60 * 60)  # minutes until the 2nd and 3rd tries
 BOT_MARK = "Sign in to confirm"
 LAST_BOT: dict = {}  # last anti-bot refusal: {time, cookies_mtime}
@@ -692,7 +729,7 @@ def save_jobs() -> None:
     if not _owns_jobs():
         return
     pend = [{"key": j.key, "kind": j.kind, "cmd": j.cmd, "title": j.title, "status": j.status,
-             "attempt": j.attempt, "retry_at": j.retry_at, "meta": j.meta,
+             "attempt": j.attempt, "retry_at": j.retry_at, "meta": j.meta, "limited": j.limited,
              "logfile": str(j.logfile) if j.logfile else None,
              "pid": j.pid if j.status == "running" else None}
             for j in list(JOBS.values()) if j.kind in PERSIST and j.status in ("queued", "running", "waiting")]
@@ -764,6 +801,11 @@ def _restore_other(kind: str, d: dict) -> None:
         else:
             j.status, j.ended, j.rc = "error", time.time(), -1
             j.lines.append("Interrompido: a galeria fechou no meio da geração. Clique em Gerar cortes de novo.")
+    elif d.get("status") == "waiting" and d.get("retry_at"):  # esperando o limite do Claude
+        j.attempt, j.limited = int(d.get("attempt") or 1), bool(d.get("limited"))
+        j.wait(max(5.0, d["retry_at"] - time.time()), note=False)
+        j.lines.append("Esperando o limite de uso do Claude: gera de novo sozinho às "
+                       f"{time.strftime('%H:%M', time.localtime(j.retry_at))}.")
 
 
 def _cookies_mtime() -> float:
@@ -777,7 +819,7 @@ def _wake_on_new_cookies() -> None:
     """A fresh cookies.txt is the fix for the block: retry waiting jobs immediately."""
     m = _cookies_mtime()
     for j in list(JOBS.values()):
-        if j.status == "waiting" and m > j.cookies_mtime:
+        if j.status == "waiting" and not j.limited and m > j.cookies_mtime:
             j.requeue()
 
 
@@ -1019,8 +1061,16 @@ def shorts_parse(job: Job, line: str) -> list[str]:
     except ValueError:
         return [line]
     t, out = ev.get("type"), []
+    if ev.get("error") == "rate_limit" or ev.get("api_error_status") == 429:
+        job.limited = True
+        info = (ev.get("api_error_params") or {}).get("rate_limit_info") or {}
+        if info.get("resetsAt"):
+            job.limit_reset = float(info["resetsAt"])
     if t == "system" and ev.get("subtype") == "init":
         out.append(f"Claude iniciado ({ev.get('model', '')})")
+        vid = job.meta.get("vid")
+        if vid:  # relatório velho não pode passar por resultado desta rodada
+            (WORK / vid / "shorts_report.md").unlink(missing_ok=True)
     elif t == "assistant":
         for b in (ev.get("message") or {}).get("content") or []:
             if b.get("type") == "text" and str(b.get("text", "")).strip():
@@ -1040,7 +1090,7 @@ def shorts_parse(job: Job, line: str) -> list[str]:
         out.append("— resumo do Claude —" + (f" (custo estimado US$ {cost:.2f})" if cost else ""))
         out += report.splitlines() or ["(sem resumo)"]
         vid = job.meta.get("vid")
-        if vid and report:
+        if vid and report and job.result_ok:  # erro (limite, falha de API) não vira relatório
             try:
                 (WORK / vid / "shorts_report.md").write_text(report + "\n", encoding="utf-8")
             except OSError:
@@ -1139,15 +1189,18 @@ def trim_info(source, clip) -> dict:
     if not words:
         raise ApiError("falta work/<id>/words.json (transcrição)")
     keep, seen = [], set()
-    for a, b in segs:  # palavras em volta de cada trecho: dá para estender até 30 s para cada lado
+    for a, b in segs:  # palavras em volta de cada trecho: dá para estender até 60 s para cada lado
         for i, w in enumerate(words):
-            if a - 30 <= w["s"] <= b + 30 and i not in seen:
+            if a - 60 <= w["s"] <= b + 60 and i not in seen:
                 seen.add(i)
-                keep.append({"i": i, "w": w["w"], "s": w["s"], "e": w["e"]})
+                keep.append({"i": i, "w": w["w"], "s": w["s"], "e": w["e"], "p": w.get("p", 1),
+                             "fixed": bool(w.get("fixed"))})
     keep.sort(key=lambda w: w["i"])
     src = WORK / vid / "source.mp4"
+    info = _load(WORK / vid / "info.json", {})
     return {"segments": segs, "words": keep, "source_url": f"/source/{quote(vid)}" if src.exists() else None,
-            "backup": (WORK / vid / "clips.json.bak").exists(), "title": c.get("title", "")}
+            "backup": (WORK / vid / "clips.json.bak").exists(), "title": c.get("title", ""),
+            "duration": info.get("duration") or (words[-1]["e"] if words else 0)}
 
 
 def _after_render(job: Job) -> None:
@@ -1165,14 +1218,61 @@ def _after_render(job: Job) -> None:
                 pass
 
 
+def render_parse(job: Job, line: str) -> list[str]:
+    """render.py's verdict, from its log: a job re-attached after a gallery restart has no exit
+    code to read, so without this every such render would show up as failed."""
+    if line.startswith("PRONTO:"):
+        job.result_ok = True
+    elif line.startswith("Traceback") or "Error:" in line:
+        job.result_ok = False
+    return [line]
+
+
 def render_job(vid: str, cid: int) -> Job:
     cmd = [PY, str(PIPE / "render.py"), str(WORK / vid), "--only", str(int(cid))]
     return Job(f"render:{vid}:{int(cid)}", "render", cmd, f"Renderizando o corte {int(cid):02d}",
-               logfile=WORK / vid / "tmp" / f"render_{int(cid):02d}.log",
+               logfile=WORK / vid / "tmp" / f"render_{int(cid):02d}.log", parse=render_parse,
                on_done=_after_render, meta={"vid": vid, "clip": int(cid)})
 
 
-def trim_save(source, clip, segments) -> dict:
+def _fix_words(vid: str, fixes, fix_all: bool = False) -> int:
+    """Caption typos (names, brands Whisper got wrong): rewrite words in words.json. With
+    fix_all, every word with the same text in the video gets it (other cuts pick it up when
+    rendered again); their own trailing punctuation is kept."""
+    p = WORK / vid / "words.json"
+    data = _load(p, None)
+    if not isinstance(data, dict) or not isinstance(data.get("words"), list):
+        raise ApiError("words.json ilegível")
+    ws = data["words"]
+
+    def core(t: str) -> str:
+        return re.sub(r"[^\w]+", "", str(t).lower())
+
+    n = 0
+    for f in fixes:
+        i, new = int(f["i"]), " ".join(str(f.get("w", "")).split())
+        if not 0 <= i < len(ws):
+            raise ApiError("palavra fora da transcrição")
+        if len(new) > 60:
+            raise ApiError("correção longa demais (máx. 60 letras)")
+        old = ws[i]["w"]
+        targets = [k for k, w in enumerate(ws) if core(w["w"]) == core(old)] if fix_all and core(old) else [i]
+        for k in targets:
+            val = new
+            if k != i and not re.search(r"[.,;:!?…]$", new):
+                val += re.search(r"[.,;:!?…]*$", ws[k]["w"]).group(0)
+            if ws[k]["w"] != val:
+                ws[k]["w"], ws[k]["fixed"] = val, True
+                n += 1
+    if n:
+        shutil.copy2(p, p.with_suffix(".json.bak"))
+        tmp = p.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, p)
+    return n
+
+
+def trim_save(source, clip, segments, fixes=None, fix_all=False) -> dict:
     vid, cid = str(source), int(clip)
     out_dir = _source_dir(vid)
     if not isinstance(segments, list) or not segments:
@@ -1194,6 +1294,8 @@ def trim_save(source, clip, segments) -> dict:
         p = _clips_file(vid)
         data = _load(p, None)
         c = _clip_entry(data, cid)
+        if fixes:
+            _fix_words(vid, fixes, bool(fix_all))
         c["segments"] = segs
         c.pop("start", None)
         c.pop("end", None)
@@ -1207,6 +1309,47 @@ def trim_save(source, clip, segments) -> dict:
 def rerender(source, clip) -> dict:
     _source_dir(source)
     return _add_job(render_job(str(source), int(clip)))
+
+
+def rerender_all(source, include_published=False) -> dict:
+    """Queue every clip of a video for a fresh render (pipeline improved). Published clips are
+    skipped unless asked: the uploaded copy would not change anyway. Status is kept."""
+    vid = str(source)
+    out_dir = _source_dir(vid)
+    if not (WORK / vid / "source.mp4").is_file():
+        raise ApiError("o vídeo baixado (work/<id>/source.mp4) não existe mais: prepare de novo")
+    status = load_status(out_dir)
+    ids = sorted(int(k) for k in _load(out_dir / "results.json", {}))
+    queued, skipped = [], 0
+    for cid in ids:
+        if not include_published and status.get(str(cid)) == "publicado":
+            skipped += 1
+            continue
+        j = JOBS.get(f"render:{vid}:{cid}")
+        if j and j.status in ("queued", "running"):
+            continue
+        _add_job(render_job(vid, cid))
+        queued.append(cid)
+    if not queued:
+        raise ApiError("nenhum corte para renderizar" + (" (os publicados ficam como estão)" if skipped else ""))
+    return {"ok": True, "queued": queued, "skipped": skipped}
+
+
+def delete_source(source) -> dict:
+    """Free the big download (work/<id>/source.mp4) and keep transcript/clips.json: enough to
+    see and publish the cuts. Re-render or trimming needs "Preparar de novo". Permanent."""
+    vid = str(source)
+    _source_dir(vid)
+    busy = [k for k, j in list(JOBS.items()) if j.status in ("queued", "running")
+            and (k.startswith(f"render:{vid}:") or k in (f"shorts:{vid}", f"prepare:{vid}", f"thumbs:{vid}"))]
+    if busy:
+        raise ApiError("há tarefas rodando para esse vídeo: espere terminar")
+    f = WORK / vid / "source.mp4"
+    if not f.is_file():
+        return {"ok": True, "freed": 0}
+    freed = f.stat().st_size
+    f.unlink()
+    return {"ok": True, "freed": freed}
 
 
 # ---------- descobrir ----------
@@ -1506,10 +1649,13 @@ def _watch_code() -> None:
         return
 
 
+def _ui_mtime() -> int:
+    return int(max((p.stat().st_mtime for p in UI.rglob("*") if p.is_file()), default=0))
+
+
 def version() -> dict:
-    ui = UI / "index.html"
     busy = _busy_jobs()
-    return {"boot": BOOT, "ui": int(ui.stat().st_mtime) if ui.exists() else 0,
+    return {"boot": BOOT, "ui": _ui_mtime(),
             "pending": LIFE["pending"], "running": len(busy),
             "jobs": [j.summary() for j in JOBS.values()
                      if j.status in ("queued", "running", "waiting") or (j.ended and time.time() - j.ended < 120)]}
@@ -1517,8 +1663,10 @@ def version() -> dict:
 
 POST_ROUTES = {
     "/api/meta": lambda d: set_meta(d["source"], d["clip"], d.get("title"), d.get("description"), d.get("hashtags")),
-    "/api/trim": lambda d: trim_save(d["source"], d["clip"], d["segments"]),
+    "/api/trim": lambda d: trim_save(d["source"], d["clip"], d["segments"], d.get("fixes"), d.get("fix_all")),
     "/api/rerender": lambda d: rerender(d["source"], d["clip"]),
+    "/api/rerender-all": lambda d: rerender_all(d["source"], d.get("include_published", False)),
+    "/api/delete-source": lambda d: delete_source(d["source"]),
     "/api/shorts/run": lambda d: shorts_run(d["id"], d.get("theme")),
     "/api/video/theme": lambda d: set_video_theme(d["id"], d.get("theme")),
     "/api/status": lambda d: set_status(d["source"], d["clip"], d["status"]),
@@ -1562,6 +1710,12 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         if path in ("/", "/index.html"):
             return self._send(200, (UI / "index.html").read_bytes(), "text/html; charset=utf-8")
+        if path.startswith("/ui/"):  # css/js da página
+            f = (UI / unquote(path[len("/ui/"):])).resolve()
+            if not f.is_file() or UI.resolve() not in f.parents:
+                return self._send(404, b"not found", "text/plain")
+            ctype = {".js": "text/javascript", ".css": "text/css"}.get(f.suffix, mimetypes.guess_type(f.name)[0] or "application/octet-stream")
+            return self._send(200, f.read_bytes(), ctype + "; charset=utf-8")
         if path == "/api/shorts":
             return self._json(collect())
         if path == "/api/discover":

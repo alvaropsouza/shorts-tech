@@ -7,11 +7,21 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
 - Python: `.venv/Scripts/python.exe` (Windows, Python 3.14). Deps: `requirements.txt`
 - `pipeline/prepare.py <url>` (padrão `--lang pt`, conteúdo brasileiro) → `work/<id>/` (source.mp4, words.json, transcript.txt, signals.md)
 - `pipeline/render.py work/<id>` lê `work/<id>/clips.json` → `output/<id>/*.mp4` + `clips.md`
+  Ordem de `segments` = ordem da edição (cold open). Pontos de corte conferidos no áudio real
+  (`refine_keeps`, `--no-snap` desliga). Câmera: trocas de câmera da fonte detectadas na amostragem
+  (`scene`) viram corte seco, sem suavizar/interpolar através delas; amostra achada pelo tempo real
+  (`grid_t`). Loudness em 2 passadas (linear), áudio final 48 kHz, WAVs do tmp apagados.
+  `results.json` → `qa` (lint: abertura fraca, termina em conectivo, duração, palavras incertas),
+  mostrado como aviso na galeria. `--out-dir` p/ testar sem sobrescrever output/.
 - `pipeline/frames.py <workdir|video> <tempos...>` → contact sheet JPG para inspeção visual
 - `pipeline/thumbs.py output/<id>|--all` → 3 melhores quadros de capa por corte (`capas/`, `thumbs.json`);
   roda sozinho no fim do render (`--no-thumbs` desliga). Shorts não aceitam thumb própria: escolhe o tempo no app
-- `pipeline/gallery.py` → galeria "mesa de corte" em http://localhost:8765 (UI em
-  `pipeline/gallery_ui/index.html`): fila em tira de filme, ficha de publicação em passos,
+- `pipeline/gallery.py` → galeria "mesa de corte" em http://localhost:8765. UI em `pipeline/gallery_ui/`
+  (`index.html` só marcação + `css/` + `js/` em módulos ES, sem build, servidos em `/ui/`; `main.js` entra,
+  `state.js` estado, `desk.js` mesa, `sheet.js` painel, `editor.js` trechos, `tasks.js` tarefas, `home.js`/
+  `discover.js` tela inicial, `nav.js` rotas, `keys.js` atalhos; `window.__mesa` p/ depurar). Mesa: lista de
+  cortes | player | painel com abas Publicar/Editar/Detalhes; ações do vídeo no menu "⋯ Vídeo" (renderizar
+  todos de novo, liberar source.mp4, excluir); gaveta "Tarefas" (G) com progresso/log/cancelar/tentar de novo;
   estados revisar/aprovado/publicado → `output/<id>/status.json` (migra `published.json`),
   atalhos (`?`), apagar corte/vídeo → `output/.lixeira/` com restaurar; `work/<id>` só é
   apagado se marcado (definitivo)
@@ -27,9 +37,13 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
   dontAsk`, só Read/Write/Edit/Glob/Grep/Skill + Bash do `.venv/Scripts/python.exe`); log humanizado,
   relatório em `work/<id>/shorts_report.md`. "Preparar e cortar" encadeia prepare → shorts. Campo de link
   na tela inicial aceita qualquer URL do YouTube. Fila `gpu` = shorts + render (um por vez).
-  Ajustar trechos (tecla E): começo/fim palavra a palavra, ouve no source.mp4 (`/source/<id>`), grava
-  clips.json (backup `.bak`) e roda `render.py --only N`; corte volta a "revisar". Título/descrição/hashtags
-  editáveis na ficha → `POST /api/meta` (clips.json). Jobs shorts/render escrevem log em arquivo e são
+  Editor de trechos (tecla E, tela cheia): linha do tempo, transcrição clicável (ouvir/começar/terminar/novo
+  trecho), reordenar e tirar trechos, prévia da edição na ordem, começo/fim palavra a palavra, ouve no
+  source.mp4 (`/source/<id>`), grava clips.json (backup `.bak`) e roda `render.py --only N`; corte volta a
+  "revisar". Título/descrição/hashtags na aba Editar → `POST /api/meta` (clips.json). No editor, aba "Legenda": edita
+  palavras em words.json (backup `.bak`, opção "no vídeo todo"), incertas (p<0,5) destacadas.
+  Job shorts que bate no limite de uso do Claude (429, `resetsAt` no stream) fica "waiting" e roda
+  de novo sozinho após o reset (persistido em `.jobs.json`); erro não vira `shorts_report.md`. Jobs shorts/render escrevem log em arquivo e são
   re-acompanhados após reinício. Avisos: toast + notificação do navegador + contador no título da aba.
   Auto-reinício: watcher de gallery.py/common.py; com código novo e nenhuma tarefa rodando, testa
   `--selftest` e reinicia sozinho (log em `work/.gallery.log`; `--no-reload` desliga); UI mostra banner.

@@ -16,6 +16,8 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import bisect
+import json
 import math
 import re
 import subprocess
@@ -54,19 +56,28 @@ def build_keeps(words: list[dict], segments: list[list[float]], max_gap: float,
                 pad_pre: float, pad_post: float) -> list[tuple[float, float]]:
     """Speech-only intervals inside Claude's segments; silences > max_gap removed."""
     words = [w for w in words if not HESITATION.match(w["w"])]
-    keeps: list[tuple[float, float]] = []
+    merged: list[list[float]] = []
+
+    def add(s: float, e: float) -> None:
+        # Segment order is the edit order (a cold open puts a later line first), so never
+        # sort: only glue a stretch to the previous one when it continues it in time.
+        if merged and merged[-1][0] <= s <= merged[-1][1] + 0.02:
+            merged[-1][1] = max(merged[-1][1], e)
+        else:
+            merged.append([s, e])
+
     for seg_s, seg_e in segments:
         # A word belongs to the segment if it STARTS inside it; never chop the
         # last word mid-syllable just because seg_e was set at its start.
         ws = [w for w in words if seg_s - 0.05 <= w["s"] < seg_e]
         if not ws:
-            keeps.append((seg_s, seg_e))
+            add(seg_s, seg_e)
             continue
         cur_s = max(seg_s, ws[0]["s"] - pad_pre)
         prev_e = ws[0]["e"]
         for w in ws[1:]:
             if w["s"] - prev_e > max_gap:
-                keeps.append((cur_s, prev_e + pad_post))
+                add(cur_s, prev_e + pad_post)
                 cur_s = w["s"] - pad_pre
             prev_e = w["e"]
         # Let the last word finish (+pad), but don't bleed into the next word.
@@ -74,16 +85,76 @@ def build_keeps(words: list[dict], segments: list[list[float]], max_gap: float,
         end = max(seg_e, prev_e + pad_post)
         if nxt is not None:
             end = min(end, max(prev_e, nxt - 0.02))
-        keeps.append((cur_s, end))
-    # merge overlaps / drop crumbs
-    keeps.sort()
-    merged: list[list[float]] = []
-    for s, e in keeps:
-        if merged and s <= merged[-1][1] + 0.02:
-            merged[-1][1] = max(merged[-1][1], e)
-        else:
-            merged.append([s, e])
+        add(cur_s, end)
     return [(s, e) for s, e in merged if e - s >= 0.12]
+
+
+ENV_HOP = 0.01  # s per loudness frame when checking cut points
+
+
+def _envelope(src: Path, t0: float, t1: float) -> np.ndarray:
+    """Short-term loudness (dB, 10 ms frames) of the source audio between t0 and t1."""
+    raw = subprocess.run([ffmpeg_bin(), "-v", "error", "-ss", f"{t0:.3f}", "-t", f"{t1 - t0:.3f}",
+                          "-i", str(src), "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"],
+                         capture_output=True, check=True).stdout
+    a = np.frombuffer(raw, np.float32)
+    n = int(16000 * ENV_HOP)
+    k = len(a) // n
+    if k == 0:
+        return np.zeros(0)
+    rms = np.sqrt((a[:k * n].reshape(k, n).astype(np.float64) ** 2).mean(axis=1) + 1e-12)
+    return 20 * np.log10(rms + 1e-9)
+
+
+def refine_keeps(src: Path, keeps: list[tuple[float, float]], words: list[dict],
+                 max_pre: float = 0.12, max_post: float = 0.25) -> tuple[list[tuple[float, float]], dict]:
+    """Whisper word times are often ~100 ms off, so a cut can clip the first consonant or the
+    tail of the last syllable. Look at the real audio at every cut and, when it lands on sound,
+    move it outwards to the nearest quiet spot — never into a word that was left out."""
+    if not keeps or not words:
+        return keeps, {}
+    starts = sorted(w["s"] for w in words)
+    ends = sorted(w["e"] for w in words)
+    envs = []
+    for s, e in keeps:
+        t0 = max(0.0, s - max_pre - 0.05)
+        envs.append((t0, _envelope(src, t0, e + max_post + 0.05)))
+    allv = np.concatenate([v for _, v in envs if len(v)] or [np.zeros(0)])
+    if len(allv) < 100:
+        return keeps, {}
+    floor, speech = np.percentile(allv, 10), np.percentile(allv, 90)
+    if speech - floor < 10:  # no real silence (music bed, noisy room): trust the word times
+        return keeps, {"skipped": "sem silêncio claro"}
+    thr = float(floor + max(6.0, 0.25 * (speech - floor)))
+    out: list[list[float]] = []
+    loud_before = loud_after = moved = 0
+    for (s, e), (t0, env) in zip(keeps, envs):
+        def lvl(t: float) -> float:
+            return float(env[min(len(env) - 1, max(0, int(round((t - t0) / ENV_HOP))))])
+
+        i = bisect.bisect_right(ends, s + 0.01) - 1          # last word over before s
+        lo = min(s, max(s - max_pre, t0, ends[i] + 0.02 if i >= 0 else 0.0))
+        j = bisect.bisect_left(starts, e - 0.01)             # first word not yet started at e
+        hi = max(e, min(e + max_post, starts[j] - 0.02 if j < len(starts) else e + max_post))
+        ns, ne = s, e
+        loud_before += (lvl(s) > thr) + (lvl(e) > thr)
+        if lvl(s) > thr:
+            grid = np.arange(s, lo - 1e-9, -ENV_HOP)
+            quiet = [t for t in grid if lvl(t) <= thr]
+            ns = quiet[0] if quiet else min(grid, key=lvl)
+        if lvl(e) > thr:
+            grid = np.arange(e, hi + 1e-9, ENV_HOP)
+            quiet = [t for t in grid if lvl(t) <= thr]
+            ne = min(hi, quiet[0] + 0.03) if quiet else min(grid, key=lvl)
+        ns, ne = float(ns), float(ne)
+        loud_after += (lvl(ns) > thr) + (lvl(ne) > thr)
+        moved += (abs(ns - s) > 1e-3) + (abs(ne - e) > 1e-3)
+        if out and out[-1][0] <= ns <= out[-1][1] + 0.02:
+            out[-1][1] = max(out[-1][1], ne)
+        else:
+            out.append([ns, ne])
+    return [(a, b) for a, b in out], {"cuts": 2 * len(keeps), "moved": moved,
+                                     "on_sound_before": loud_before, "on_sound_after": loud_after}
 
 
 @dataclass
@@ -111,10 +182,17 @@ class Timeline:
         return 0
 
 
+def in_cut(w: dict, tl: Timeline) -> bool:
+    """Word really heard in the cut: at least ~50 ms of it inside a kept stretch (a word that
+    merely starts at the very end of a stretch must not flash as a caption on the last frame)."""
+    d = min(0.05, (w["e"] - w["s"]) / 2)
+    return tl.to_out(w["s"] + d) is not None or tl.to_out(w["e"] - d) is not None
+
+
 def map_words(words: list[dict], tl: Timeline) -> list[dict]:
     out = []
     for w in words:
-        if HESITATION.match(w["w"]):
+        if HESITATION.match(w["w"]) or not in_cut(w, tl):
             continue
         s, e = tl.to_out(w["s"]), tl.to_out(w["e"])
         if s is None and e is None:
@@ -124,7 +202,7 @@ def map_words(words: list[dict], tl: Timeline) -> list[dict]:
         if e is None:
             e = s + (w["e"] - w["s"])
         out.append({"w": w["w"], "s": s, "e": max(e, s + 0.05)})
-    return out
+    return sorted(out, key=lambda w: w["s"])
 
 
 # ============================================================ face analysis
@@ -185,8 +263,48 @@ def mouth_patch(gray: np.ndarray, f: np.ndarray) -> np.ndarray | None:
     return (p - p.mean()) / (p.std() + 8.0)
 
 
-def analyze_faces(src: Path, tl: Timeline, W: int, H: int) -> list[dict]:
-    """Return samples: {t, faces:[{id,cx,cy,w,h,motion}]} in source pixel coords."""
+SCENE_GRAY = 15.0   # mean abs diff (0-255) of a 32x18 thumbnail between samples
+SCENE_HIST = 0.2    # Bhattacharyya distance of the hue/sat histogram
+
+
+def _scene_sig(frame: np.ndarray):
+    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+    h = cv2.calcHist([hsv], [0, 1], None, [16, 8], [0, 180, 0, 256])
+    cv2.normalize(h, h)
+    g = cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (32, 18),
+                   interpolation=cv2.INTER_AREA).astype(np.float32)
+    return h, g
+
+
+def _scene_cut(a, b) -> bool:
+    """Camera change in the source edit (measured: cuts 22–70 gray diff, same shot <= 9)."""
+    gd = float(np.abs(a[1] - b[1]).mean())
+    return gd > 2.5 * SCENE_GRAY or (gd > SCENE_GRAY and
+                                     cv2.compareHist(a[0], b[0], cv2.HISTCMP_BHATTACHARYYA) > SCENE_HIST)
+
+
+def detect_cuts(src: Path, tl: Timeline) -> list[float]:
+    """Camera changes of the source edit, checked on every rendered frame (OUT_FPS grid, tiny
+    frames): output time of the first frame of each new shot. The 6 fps face samples alone miss
+    shots shorter than a sample step and cuts between two similar-looking samples, and only know
+    the cut to within 1/6 s. Jump cuts between kept stretches are not listed (always a new scene)."""
+    cuts = []
+    for (s, e), o in zip(tl.keeps, tl.out_starts):
+        need, prev = round((e - s) * OUT_FPS), None
+        for k, frame in enumerate(decode_frames(src, s, e - s + 0.2, OUT_FPS, 96, 54)):
+            if k >= need:
+                break
+            sig = _scene_sig(frame)
+            if prev is not None and _scene_cut(prev, sig):
+                cuts.append(round(o + k / OUT_FPS, 4))
+            prev = sig
+    return cuts
+
+
+def analyze_faces(src: Path, tl: Timeline, W: int, H: int, cuts: list[float] | None = None) -> list[dict]:
+    """Return samples: {t, scene, faces:[{id,cx,cy,w,h,motion}]} in source pixel coords.
+    `scene` changes at every jump cut and at every camera change inside the source (exact
+    frame-level `cuts` from detect_cuts, plus whatever the samples themselves show, e.g. dissolves)."""
     aw = ANALYSIS_W
     ah = int(round(H * aw / W / 2) * 2)
     scale = W / aw
@@ -194,9 +312,20 @@ def analyze_faces(src: Path, tl: Timeline, W: int, H: int) -> list[dict]:
     tracks: list[Track] = []
     next_id = 0
     samples = []
+    scene = -1
+    cuts = sorted(cuts or [])
     for (s, e), o in zip(tl.keeps, tl.out_starts):
+        prev_sig, prev_t = None, o
         for i, frame in enumerate(decode_frames(src, s, e - s, SAMPLE_FPS, aw, ah)):
             t = o + i / SAMPLE_FPS
+            sig = _scene_sig(frame)
+            crossed = any(prev_t < c <= t + 1e-6 for c in cuts) if prev_sig is not None else False
+            prev_t = t
+            if prev_sig is None or crossed or _scene_cut(prev_sig, sig):
+                scene += 1
+                for tr in tracks:  # another shot: positions and mouth motion don't carry over
+                    tr.t, tr.patch = -1e9, None
+            prev_sig = sig
             _, faces = det.detect(frame)
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
             rec = []
@@ -225,7 +354,7 @@ def analyze_faces(src: Path, tl: Timeline, W: int, H: int) -> list[dict]:
                 best.cx, best.cy, best.w, best.t, best.patch = cx, cy, w, t, patch
                 rec.append({"id": best.id, "cx": cx * scale, "cy": cy * scale,
                             "w": w * scale, "h": h * scale, "motion": motion})
-            samples.append({"t": t, "faces": rec})
+            samples.append({"t": t, "scene": scene, "faces": rec})
     return samples
 
 
@@ -238,6 +367,20 @@ class Plan:
     cx: np.ndarray
     cy: np.ndarray
     zoom_per_keep: list[float]
+    scene: np.ndarray | None = None
+    switches: int = 0
+
+
+def _best_face(block: list[dict], W: int):
+    """Who to frame in a shot where the chosen speaker isn't visible: whoever talks most."""
+    score: dict[int, list] = {}
+    for s in block:
+        for f in s["faces"]:
+            score.setdefault(f["id"], []).append(f)
+    if not score:
+        return None
+    return max(score.items(), key=lambda kv: (np.mean([f["motion"] for f in kv[1]]) + 1e-3)
+               * math.sqrt(np.mean([f["w"] for f in kv[1]]) / W) * len(kv[1]))[0]
 
 
 def _runs(labels: list) -> list[list]:
@@ -258,7 +401,7 @@ def plan_camera(samples: list[dict], tl: Timeline, W: int, H: int, layout: str,
     if layout == "fit" or (layout == "auto" and face_ratio < 0.35) or n == 0:
         m = max(1, n)
         return Plan(grid_t, np.ones(m, int), np.zeros(m, int), np.full(m, W / 2),
-                    np.full(m, H / 2), [1.0] * len(tl.keeps))
+                    np.full(m, H / 2), [1.0] * len(tl.keeps), np.zeros(m, int))
 
     # --- 1s windows: who is the active speaker?
     win = SAMPLE_FPS
@@ -318,27 +461,37 @@ def plan_camera(samples: list[dict], tl: Timeline, W: int, H: int, layout: str,
     cx = np.full(n, W / 2.0)
     cy = np.full(n, H / 2.0)
     win_runs = _runs(flat)
-    for ri, (tid, a, b) in enumerate(win_runs):
+    scene = np.array([s.get("scene", 0) for s in samples])
+    blk = 0
+    for tid, a, b in win_runs:
         sa, sb = a * win, min(n, b * win)
-        run_id[sa:sb] = ri
-        if tid is None:
-            mode[sa:sb] = 1
-            continue
-        xs, ys, have = [], [], []
-        for j in range(sa, sb):
-            f = next((f for f in samples[j]["faces"] if f["id"] == tid), None)
-            if f:
-                xs.append(f["cx"])
-                ys.append(f["cy"])
-                have.append(j)
-        if not have:
-            mode[sa:sb] = 1
-            continue
-        idx = np.arange(sa, sb)
-        px = np.interp(idx, have, xs)
-        py = np.interp(idx, have, ys)
-        px, py = _smooth_camera(px, W), _smooth_camera(py, H)
-        cx[sa:sb], cy[sa:sb] = px, py
+        # Each shot of the source (and each jump cut) is framed on its own: smoothing or
+        # interpolating across a camera change would aim the wide shot where the close-up
+        # face was (empty background on screen until the camera catches up).
+        for _sc, ba, bb in _runs(list(scene[sa:sb])):
+            ba, bb = sa + ba, sa + bb
+            run_id[ba:bb] = blk
+            blk += 1
+            if tid is None:
+                mode[ba:bb] = 1
+                continue
+            fid = tid
+            if not any(f["id"] == tid for j in range(ba, bb) for f in samples[j]["faces"]):
+                fid = _best_face(samples[ba:bb], W)
+            xs, ys, have = [], [], []
+            for j in range(ba, bb):
+                f = next((f for f in samples[j]["faces"] if f["id"] == fid), None)
+                if f:
+                    xs.append(f["cx"])
+                    ys.append(f["cy"])
+                    have.append(j)
+            if not have:
+                mode[ba:bb] = 1
+                continue
+            idx = np.arange(ba, bb)
+            px = _smooth_camera(np.interp(idx, have, xs), W)
+            py = _smooth_camera(np.interp(idx, have, ys), H)
+            cx[ba:bb], cy[ba:bb] = px, py
 
     # --- punch-in zoom alternating on jump cuts (only when cut is inside a shot)
     zooms = [1.0]
@@ -346,14 +499,18 @@ def plan_camera(samples: list[dict], tl: Timeline, W: int, H: int, layout: str,
     for i in range(1, len(tl.keeps)):
         t = tl.out_starts[i]
         z = zooms[-1]
-        j = min(n - 1, int(t * SAMPLE_FPS))
+        j = min(n - 1, int(np.searchsorted(grid_t, t - 1e-6)))
         jp = max(0, j - 1)
         same_shot = run_id[j] == run_id[jp] and mode[j] == 0
         if punch > 1.0 and same_shot and t - last_change >= 3.0:
             z = punch if z == 1.0 else 1.0
             last_change = t
         zooms.append(z)
-    return Plan(grid_t, mode, run_id, cx, cy, zooms)
+    # virtual-camera cuts we add: target changes inside one source shot (camera changes
+    # of the original edit and jump cuts are not ours)
+    switches = sum(1 for x, y in zip(win_runs, win_runs[1:])
+                   if x[0] != y[0] and y[1] * win < n and scene[y[1] * win] == scene[y[1] * win - 1])
+    return Plan(grid_t, mode, run_id, cx, cy, zooms, scene, switches)
 
 
 def _smooth_camera(p: np.ndarray, extent: float) -> np.ndarray:
@@ -383,20 +540,50 @@ def _smooth_camera(p: np.ndarray, extent: float) -> np.ndarray:
 
 # ============================================================ frame composition
 class Composer:
-    def __init__(self, W: int, H: int, plan: Plan, tl: Timeline):
+    def __init__(self, W: int, H: int, plan: Plan, tl: Timeline, cuts: list[float] | None = None):
         self.W, self.H, self.plan, self.tl = W, H, plan, tl
+        self.cuts = np.array(sorted(cuts)) if cuts else None
         if W * 16 >= H * 9:
             self.ch0, self.cw0 = float(H), H * 9 / 16
         else:
             self.cw0, self.ch0 = float(W), W * 16 / 9
+        self.prev_px: np.ndarray | None = None
+        self.cut_seen = -1
 
-    def _state(self, t: float):
+    def _state(self, t: float, frame: np.ndarray):
         p = self.plan
-        g = t * SAMPLE_FPS
-        i = min(len(p.mode) - 1, max(0, int(g)))
-        j = min(len(p.mode) - 1, i + 1)
-        frac = g - int(g)
-        if p.run[i] == p.run[j]:
+        n = len(p.mode)
+        gt = p.grid_t if len(p.grid_t) == n else np.arange(n) / SAMPLE_FPS
+        # samples are indexed by their real time: each kept stretch starts its own 6 fps grid
+        i = min(n - 1, max(0, int(np.searchsorted(gt, t + 1e-6)) - 1))
+        j = min(n - 1, i + 1)
+        if self.cuts is not None:
+            # exact camera change between sample i and this frame: frame the new shot from its own
+            # first sample (no glide from the old shot), if that sample is still in this stretch
+            c = np.searchsorted(self.cuts, t + 1e-6) - 1
+            if c >= 0 and self.cuts[c] > gt[i] + 1e-6:
+                k = self.tl.interval_at(t)
+                end = self.tl.out_starts[k] + (self.tl.keeps[k][1] - self.tl.keeps[k][0])
+                jn = min(n - 1, int(np.searchsorted(gt, self.cuts[c] - 1e-6)))
+                if gt[jn] < end - 1e-6:
+                    i = jn
+                    j = min(n - 1, i + 1)
+            return self._target(i, j, t)
+        px = frame[::36, ::36].astype(np.int16)
+        if j != i and p.scene is not None and p.scene[j] != p.scene[i] and gt[j] - gt[i] < 0.5:
+            # a source camera change happens somewhere before sample j: switch on the exact frame
+            if self.cut_seen == j or (self.prev_px is not None and
+                                      float(np.abs(px - self.prev_px).mean()) > SCENE_GRAY):
+                self.cut_seen = i = j
+        self.prev_px = px
+        return self._target(i, j, t)
+
+    def _target(self, i: int, j: int, t: float):
+        p = self.plan
+        n = len(p.mode)
+        gt = p.grid_t if len(p.grid_t) == n else np.arange(n) / SAMPLE_FPS
+        if j != i and p.run[i] == p.run[j] and gt[j] > gt[i]:
+            frac = min(1.0, max(0.0, (t - gt[i]) / (gt[j] - gt[i])))
             cx = p.cx[i] + (p.cx[j] - p.cx[i]) * frac
             cy = p.cy[i] + (p.cy[j] - p.cy[i]) * frac
         else:
@@ -404,15 +591,19 @@ class Composer:
         return int(p.mode[i]), cx, cy
 
     def compose(self, frame: np.ndarray, t: float) -> np.ndarray:
-        mode, cx, cy = self._state(t)
+        mode, cx, cy = self._state(t, frame)
         if mode == 1:
             return self._fit(frame)
         z = self.plan.zoom_per_keep[self.tl.interval_at(t)]
         cw, ch = self.cw0 / z, self.ch0 / z
         x = min(max(cx - cw / 2, 0), self.W - cw)
         y = min(max(cy - ch * 0.40, 0), self.H - ch) if ch < self.H else (self.H - ch) / 2
-        crop = frame[int(y):int(y + ch), int(x):int(x + cw)]
-        return cv2.resize(crop, (OUT_W, OUT_H), interpolation=cv2.INTER_LANCZOS4)
+        # One affine warp with fractional offsets: a slow pan glides instead of stepping a
+        # whole source pixel (~2 output px) at a time, as an int() crop + resize did.
+        k = OUT_W / cw
+        m = np.float32([[k, 0, -x * k], [0, k, -y * k]])
+        return cv2.warpAffine(frame, m, (OUT_W, OUT_H), flags=cv2.INTER_CUBIC,
+                              borderMode=cv2.BORDER_REPLICATE)
 
     def _fit(self, frame: np.ndarray) -> np.ndarray:
         h, w = frame.shape[:2]
@@ -567,10 +758,25 @@ def render_audio(src: Path, keeps: list[tuple[float, float]], out_wav: Path) -> 
         lines.append(f"[0:a]atrim=start={s:.4f}:end={e:.4f},asetpts=PTS-STARTPTS,"
                      f"afade=t=in:d={f:.4f},afade=t=out:st={d - f:.4f}:d={f:.4f}[a{i}]")
         labels.append(f"[a{i}]")
-    lines.append("".join(labels) + f"concat=n={len(keeps)}:v=0:a=1,"
-                 "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[out]")
+    cat = "".join(labels) + f"concat=n={len(keeps)}:v=0:a=1,"
     script = out_wav.with_suffix(".filter.txt")
-    script.write_text(";\n".join(lines), encoding="utf-8")
+    # Pass 1 measures the edit; pass 2 applies one linear gain to hit -14 LUFS. Single-pass
+    # loudnorm rides the gain up and down inside the clip (audible "pumping" between lines).
+    target = "I=-14:TP=-1.5:LRA=11"
+    script.write_text(";\n".join(lines + [cat + f"loudnorm={target}:print_format=json[out]"]),
+                      encoding="utf-8")
+    r = subprocess.run([ffmpeg_bin(), "-hide_banner", "-nostats", "-i", str(src),
+                        "-/filter_complex", str(script), "-map", "[out]", "-f", "null", "-"],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
+    norm = f"loudnorm={target}"
+    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr or "")
+    if r.returncode == 0 and m:
+        st = json.loads(m.group(0))
+        if all(math.isfinite(float(st[k])) for k in ("input_i", "input_tp", "input_lra", "input_thresh")):
+            norm += (f":measured_I={st['input_i']}:measured_TP={st['input_tp']}"
+                     f":measured_LRA={st['input_lra']}:measured_thresh={st['input_thresh']}"
+                     f":offset={st['target_offset']}:linear=true")
+    script.write_text(";\n".join(lines + [cat + norm + ",aresample=48000[out]"]), encoding="utf-8")
     subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-i", str(src),
                     "-/filter_complex", str(script), "-map", "[out]",
                     "-ac", "2", "-c:a", "pcm_s16le", str(out_wav)], check=True)
@@ -613,7 +819,10 @@ def mix_music(voice_wav: Path, music: Path, out_wav: Path, duration: float,
         # -24/ratio 3 gave ~-32 (18 dB below): inaudible on phone speakers.
         # threshold 0.02/ratio 6 crushed it to ~-45 LUFS — don't go back.
         "[m][sc]sidechaincompress=threshold=0.05:ratio=2:attack=15:release=450:makeup=1[md];"
-        "[v][md]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[out]")
+        # loudnorm works at 192 kHz and amix keeps it: back to 48 kHz, or the AAC comes out
+        # at 96 kHz (bits wasted on inaudible band).
+        "[v][md]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95,"
+        "aresample=48000[out]")
     subprocess.run([ffmpeg_bin(), "-y", "-v", "error", "-i", str(voice_wav),
                     "-stream_loop", "-1", "-i", str(music), "-filter_complex", graph,
                     "-map", "[out]", "-ac", "2", "-c:a", "pcm_s16le", str(out_wav)], check=True)
@@ -624,14 +833,24 @@ def render_clip(src: Path, words: list[dict], clip: dict, out_dir: Path, tmp: Pa
     W, H, _ = video_size(src)
     segs = clip.get("segments") or [[clip["start"], clip["end"]]]
     keeps = build_keeps(words, segs, args.max_gap, args.pad_pre, args.pad_post)
+    snap = {}
+    if not args.no_snap:
+        keeps, snap = refine_keeps(src, keeps, words)
+        if snap.get("cuts"):
+            print(f"  cortes no áudio: {snap['moved']}/{snap['cuts']} ajustados; caíam em som: "
+                  f"{snap['on_sound_before']} → {snap['on_sound_after']}")
     tl = Timeline(keeps)
     print(f"  {len(keeps)} trechos, {tl.duration:.1f}s (original {sum(e - s for s, e in segs):.1f}s)")
 
     layout = clip.get("layout", "auto")
     print("  analisando rostos/falante...")
-    samples = analyze_faces(src, tl, W, H) if layout != "fit" else []
+    cuts = detect_cuts(src, tl) if layout != "fit" else []
+    if cuts:
+        print(f"  {len(cuts)} troca(s) de câmera no original: " + ", ".join(f"{c:.2f}s" for c in cuts[:12])
+              + ("…" if len(cuts) > 12 else ""))
+    samples = analyze_faces(src, tl, W, H, cuts) if layout != "fit" else []
     plan = plan_camera(samples, tl, W, H, layout, args.punch if clip.get("punch", True) else 1.0)
-    comp = Composer(W, H, plan, tl)
+    comp = Composer(W, H, plan, tl, cuts)
 
     tmp.mkdir(parents=True, exist_ok=True)
     wav = tmp / "audio.wav"
@@ -656,7 +875,7 @@ def render_clip(src: Path, words: list[dict], clip: dict, out_dir: Path, tmp: Pa
         vf = ["-vf", f"ass={rel}:fontsdir={FONTS.relative_to(ROOT).as_posix()}"]
     enc = [ffmpeg_bin(), "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24",
            "-s", f"{OUT_W}x{OUT_H}", "-r", str(OUT_FPS), "-i", "-", "-i", str(wav),
-           *vf, *video_encoder_args(), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+           *vf, *video_encoder_args(), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
            "-map", "0:v", "-map", "1:a", "-movflags", "+faststart", str(out)]
     p = subprocess.Popen(enc, stdin=subprocess.PIPE, cwd=ROOT)
 
@@ -680,13 +899,51 @@ def render_clip(src: Path, words: list[dict], clip: dict, out_dir: Path, tmp: Pa
     p.stdin.close()
     if p.wait() != 0:
         raise RuntimeError("ffmpeg falhou ao codificar")
+    for f in tmp.glob("*.wav"):  # ~80 MB per clip; captions/filter scripts stay for debugging
+        f.unlink(missing_ok=True)
 
+    qa = lint_clip(words, tl)
+    for q in qa:
+        print(f"  [qa] {q}")
     fit_share = float(plan.mode.mean()) if len(plan.mode) else 1.0
-    cuts = int(np.count_nonzero(np.diff(plan.run))) if len(plan.run) > 1 else 0
     return {"file": str(out), "duration": round(tl.duration, 2),
             "removed_silence_s": round(sum(e - s for s, e in segs) - tl.duration, 2),
-            "jump_cuts": len(keeps) - 1, "speaker_switches": cuts,
-            "fit_layout_share": round(fit_share, 2)}
+            "jump_cuts": len(keeps) - 1, "speaker_switches": plan.switches, "camera_cuts": len(cuts),
+            "cuts_on_sound": snap.get("on_sound_after"),
+            "fit_layout_share": round(fit_share, 2), "qa": qa}
+
+
+# words a finished thought practically never ends on (Whisper often drops the final period,
+# so missing punctuation alone says nothing)
+DANGLING_END = {"de", "da", "do", "das", "dos", "o", "a", "os", "as", "e", "que", "em", "no", "na",
+                "nos", "nas", "pra", "pro", "um", "uma", "com", "por", "se", "mas", "porque", "tipo",
+                "the", "of", "to", "and", "but", "a", "an"}
+WEAK_OPEN = ("então", "e aí", "tipo", "né", "daí", "enfim", "aí", "e", "bom")
+
+
+def lint_clip(words: list[dict], tl: Timeline) -> list[str]:
+    """Objective red flags of a finished cut, for the /shorts QA step and the gallery."""
+    ws = sorted((w for w in words if not HESITATION.match(w["w"]) and in_cut(w, tl)),
+                key=lambda w: tl.to_out(w["s"]) or tl.to_out(w["e"]))
+    out = []
+    if not ws:
+        return ["Nenhuma fala transcrita dentro do corte"]
+    norm = [re.sub(r"[^\w]+", "", w["w"].lower()) for w in ws[:2]]
+    opener = next((o for o in WEAK_OPEN if " ".join(norm[:len(o.split())]) == o), None)
+    if opener:
+        out.append(f"Começa com \"{ws[0]['w']}\": gancho fraco (comece na frase forte)")
+    last = re.sub(r"[^\w]+", "", ws[-1]["w"].lower())
+    if last in DANGLING_END and not re.search(r"[.?!…]$", ws[-1]["w"]):
+        out.append(f"Termina em \"{ws[-1]['w']}\" (\"…{' '.join(w['w'] for w in ws[-3:])}\"): "
+                   "frase cortada no meio")
+    if tl.duration < 45:
+        out.append(f"Curto: {tl.duration:.0f} s (alvo 60–90 s)")
+    elif tl.duration > 125:
+        out.append(f"Longo: {tl.duration:.0f} s (retenção cai depois de ~2 min)")
+    doubt = [w["w"] for w in ws if w.get("p", 1) < 0.35]
+    if len(doubt) >= max(4, 0.04 * len(ws)):
+        out.append(f"{len(doubt)} palavras com transcrição incerta na legenda (ex.: {', '.join(doubt[:4])}): confira")
+    return out
 
 
 def slug(text: str) -> str:
@@ -726,6 +983,9 @@ def main() -> None:
     ap.add_argument("--max-gap", type=float, default=0.35, help="silêncio máximo mantido (s)")
     ap.add_argument("--pad-pre", type=float, default=0.08)
     ap.add_argument("--pad-post", type=float, default=0.14)
+    ap.add_argument("--no-snap", action="store_true",
+                    help="não ajusta os pontos de corte pelo áudio (usa só os tempos do Whisper)")
+    ap.add_argument("--out-dir", default=None, help="pasta de saída (padrão output/<id>)")
     ap.add_argument("--punch", type=float, default=1.12, help="zoom nos jump cuts (1 = desliga)")
     ap.add_argument("--caption-y", type=int, default=1340)
     ap.add_argument("--upper", action="store_true", help="legendas em CAIXA ALTA")
@@ -745,7 +1005,7 @@ def main() -> None:
     clips = load_json(Path(a.clips) if a.clips else wd / "clips.json")["clips"]
     only = {int(x) for x in a.only.split(",")} if a.only else None
 
-    out_dir = OUTPUT / wd.name
+    out_dir = Path(a.out_dir).resolve() if a.out_dir else OUTPUT / wd.name
     results_path = out_dir / "results.json"
     results = {int(k): v for k, v in load_json(results_path).items()} if results_path.exists() else {}
     for c in clips:

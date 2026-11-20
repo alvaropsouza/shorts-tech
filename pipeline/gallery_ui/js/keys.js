@@ -1,0 +1,41 @@
+// Atalhos de teclado. O editor de trechos tem os seus (editorKey); diálogos abertos e menus não recebem atalhos.
+import {$, menuOpen} from './util.js';
+import {S, UI} from './state.js';
+import {togglePlay, toggleMute, nudgeVol} from './player.js';
+import {move, toggleApprove, togglePublish, deleteClip} from './desk.js';
+import {setTab, download, copyTitle, copyDesc} from './sheet.js';
+import {openEditor, editorOpen, editorKey} from './editor.js';
+import {toggleTasks, tasksOpen} from './tasks.js';
+import {goHome} from './nav.js';
+
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (document.querySelector('dialog[open]') || menuOpen()) return;
+  if (editorOpen()) return editorKey(e);
+  const tag = e.target.tagName, k = e.key;
+  if ((tag === 'INPUT' && !['range', 'checkbox'].includes(e.target.type)) || tag === 'TEXTAREA' || tag === 'SELECT') { if (k === 'Escape') e.target.blur(); return; }
+  if (k === 'Escape' && tasksOpen()) { e.preventDefault(); toggleTasks(false); return; }
+  if (k === '?') { e.preventDefault(); $('#helpDlg').showModal(); return; }
+  if (k === 'g' || k === 'G') { e.preventDefault(); toggleTasks(); return; }
+  if (UI.view !== 'desk') return;
+  const c = S.cur;
+  if (k === 'Escape') { e.preventDefault(); goHome(); return; }
+  if (k === '/') { e.preventDefault(); $('#q').focus(); $('#q').select(); return; }
+  if (e.target.type === 'range' && k.startsWith('Arrow')) return;  // setas ajustam o slider
+  if (k === 'j' || k === 'J' || k === 'ArrowUp') { e.preventDefault(); move(-1); return; }
+  if (k === 'k' || k === 'K' || k === 'ArrowDown') { e.preventDefault(); move(1); return; }
+  if (k === '1' || k === '2' || k === '3') { e.preventDefault(); setTab(['pub', 'edit', 'info'][+k - 1]); return; }
+  if (k === 'm' || k === 'M') { e.preventDefault(); toggleMute(); return; }
+  if (k === '-' || k === '+' || k === '=') { e.preventDefault(); nudgeVol(k === '-' ? -0.1 : 0.1); return; }
+  if (!c) return;
+  if (k === ' ') {
+    if (tag === 'VIDEO' || (tag === 'BUTTON' && !e.target.classList.contains('crow')) || tag === 'SUMMARY' || tag === 'A') return;
+    e.preventDefault(); togglePlay(); return;
+  }
+  const map = {t: () => copyTitle(c), d: () => copyDesc(c), b: () => download(c), a: () => toggleApprove(c, true), p: () => togglePublish(c),
+    e: () => c.segments && c.segments.length && openEditor(c)};
+  const fn = map[k.toLowerCase()];
+  if (fn) { e.preventDefault(); fn(); return; }
+  if (k === 'Delete') { e.preventDefault(); deleteClip(c); }
+});
+$('#helpBtn').onclick = () => $('#helpDlg').showModal();

@@ -1,0 +1,129 @@
+/* Base: tokens, reset, botões, campos, diálogos, toast. Visual claro; cor só para ação e estado. */
+:root{
+  --bg:#F3F5F7;          /* fundo da mesa */
+  --surface:#FFFFFF;     /* painéis */
+  --sunk:#EEF1F4;        /* campos, blocos de leitura */
+  --line:#E2E7EC;        /* divisórias */
+  --line-2:#C9D1D9;      /* bordas de controle */
+  --ink:#15181C;         /* texto */
+  --ink-2:#4A545F;       /* texto secundário */
+  --ink-3:#77828D;       /* rótulos, dicas */
+  --film:#1C2026;        /* fundo do vídeo, botão principal */
+  --red:#C42A2F;         /* atenção, apagar, atual */
+  --red-bg:#FBEDEE;
+  --green:#2F7D5B;       /* aprovado, publicado, feito */
+  --green-bg:#E9F4EE;
+  --amber:#9A6200;       /* aviso */
+  --amber-bg:#FFF4DC;
+  --blue:#2D5FA8;        /* rodando, informação */
+  --blue-bg:#E8EFFA;
+  --r:6px; --r-lg:10px;
+  --shadow:0 1px 2px rgba(21,24,28,.06),0 8px 24px -14px rgba(21,24,28,.22);
+  --display:"Archivo",system-ui,sans-serif;
+  --text:"Atkinson Hyperlegible",system-ui,sans-serif;
+  --mono:ui-monospace,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden}
+[hidden]{display:none!important}
+body{display:grid;grid-template-rows:auto minmax(0,1fr);height:100dvh;background:var(--bg);color:var(--ink);font:15px/1.5 var(--text);-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:default}
+a{color:inherit}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.display{font-family:var(--display);font-stretch:75%}
+kbd{font:600 11px/1 var(--display);font-stretch:90%;border:1px solid currentColor;border-radius:3px;padding:2px 4px;opacity:.6;margin-left:7px;vertical-align:1px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.muted{color:var(--ink-3)}
+.empty-note{color:var(--ink-3);margin:8px 0}
+
+/* botões: principal escuro, go verde, ghost contorno, quiet só texto, danger vermelho */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--film);background:var(--film);color:#fff;border-radius:var(--r);padding:7px 13px;font-weight:700;font-size:14px;line-height:1.2;text-decoration:none;white-space:nowrap}
+.btn:hover:not(:disabled){background:#000}
+.btn:disabled{opacity:.45}
+.btn.go{background:var(--green);border-color:var(--green)}
+.btn.go:hover:not(:disabled){background:#256649}
+.btn.ghost{background:var(--surface);color:var(--ink);border-color:var(--line-2);font-weight:600}
+.btn.ghost:hover:not(:disabled){border-color:var(--ink-2);background:var(--sunk)}
+.btn.quiet{background:none;border-color:transparent;color:var(--ink-2);font-weight:600}
+.btn.quiet:hover:not(:disabled){background:var(--sunk);color:var(--ink)}
+.btn.danger{background:var(--red);border-color:var(--red)}
+.btn.danger:hover:not(:disabled){background:#A32025}
+.btn.danger-ghost{background:none;border-color:transparent;color:var(--red);font-weight:600}
+.btn.danger-ghost:hover:not(:disabled){border-color:var(--red);background:var(--red-bg)}
+.btn.sm{padding:4px 9px;font-size:13px}
+.btn.lg{padding:10px 18px;font-size:15px}
+.btn.block{width:100%}
+.btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.linkbtn{background:none;border:0;padding:0;font-size:13px;color:var(--ink-2);text-decoration:underline;text-underline-offset:2px}
+.linkbtn:hover{color:var(--ink)}
+.ibtn{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:var(--r);border:1px solid transparent;background:none;color:var(--ink-2)}
+.ibtn:hover:not(:disabled){background:var(--sunk);color:var(--ink);border-color:var(--line)}
+.ibtn:disabled{opacity:.35}
+
+/* pílulas de estado */
+.pill{display:inline-flex;align-items:center;gap:5px;border-radius:99px;padding:2px 9px;font-size:12px;font-weight:700;line-height:1.5;white-space:nowrap;background:var(--sunk);color:var(--ink-2)}
+.pill.revisar{background:var(--amber-bg);color:var(--amber)}
+.pill.aprovado{background:var(--green-bg);color:var(--green)}
+.pill.publicado{background:var(--green);color:#fff}
+.pill.run{background:var(--blue-bg);color:var(--blue)}
+.pill.err{background:var(--red-bg);color:var(--red)}
+.pill.wait{background:var(--amber-bg);color:var(--amber)}
+
+/* campos */
+.field{display:block;width:100%;background:var(--sunk);border:1px solid transparent;border-radius:var(--r);padding:9px 11px;color:var(--ink);overflow-wrap:anywhere}
+.field:hover{border-color:var(--line-2)}
+.field:focus{border-color:var(--ink-2);background:var(--surface);outline:none}
+textarea.field{resize:vertical;line-height:1.5;font-size:14px}
+select.sel{background:var(--surface);border:1px solid var(--line-2);border-radius:var(--r);padding:5px 8px;font-size:13px}
+
+/* barra de progresso */
+.prog{height:4px;background:var(--line);border-radius:2px;overflow:hidden}
+.prog i{display:block;height:100%;background:var(--blue);border-radius:2px;transition:width .6s ease-out}
+.prog.indet i{width:30%;animation:slide 1.4s ease-in-out infinite}
+@keyframes slide{from{margin-left:-30%}to{margin-left:100%}}
+@keyframes pulse{50%{opacity:.3}}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* toast */
+.toast{position:fixed;left:50%;top:66px;transform:translate(-50%,-12px);background:var(--film);color:#fff;border-radius:var(--r);padding:10px 14px 10px 16px;display:flex;gap:16px;align-items:center;opacity:0;pointer-events:none;transition:.18s;z-index:60;max-width:calc(100vw - 32px);box-shadow:0 12px 30px -10px rgba(0,0,0,.4)}
+.toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.toast.err{background:var(--red)}
+.toast button{background:none;border:0;color:#fff;font-weight:700;text-decoration:underline;text-underline-offset:3px;padding:2px}
+.banner{position:fixed;top:10px;left:16px;right:16px;margin:0 auto;width:fit-content;z-index:70;background:var(--film);color:#fff;padding:8px 10px 8px 14px;border-radius:var(--r);display:flex;gap:12px;align-items:center;font-size:14px;box-shadow:0 10px 30px -10px rgba(0,0,0,.5);max-width:calc(100vw - 32px)}
+.banner button{background:#fff;color:var(--film);border:0;border-radius:var(--r);padding:4px 10px;font-weight:700}
+.banner button.x{background:none;color:#fff;font-weight:400;padding:4px 6px}
+
+/* diálogos */
+dialog{border:0;border-radius:var(--r-lg);background:var(--surface);color:var(--ink);padding:22px 24px;width:min(460px,calc(100vw - 32px));box-shadow:0 24px 60px -20px rgba(0,0,0,.45)}
+dialog::backdrop{background:rgba(21,24,28,.45)}
+dialog h2{margin:0 0 8px;font:700 22px/1.15 var(--display);font-stretch:78%}
+dialog p{margin:0 0 12px}
+dialog .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px;flex-wrap:wrap}
+.meta-sub{font-size:13px;color:var(--ink-3)}
+.titems{list-style:none;padding:0;margin:0;max-height:52vh;overflow:auto}
+.titems li{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.titems .info{flex:1;min-width:0}
+.titems .info b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.titems .info span{font-size:13px;color:var(--ink-3)}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:6px 0 0;align-items:center}
+.keys dt{text-align:right}
+.keys dt kbd{margin:0 0 0 3px;opacity:1;font-size:12px}
+.keys dd{margin:0}
+.keys .grp{grid-column:1/-1;font:700 13px/1 var(--display);font-stretch:85%;color:var(--ink-3);text-transform:uppercase;letter-spacing:.06em;margin-top:10px}
+#trashDlg{width:min(560px,calc(100vw - 32px))}
+#logDlg{width:min(780px,calc(100vw - 32px))}
+#logDlg pre{background:var(--film);color:#DDE3E8;font:12px/1.45 var(--mono);padding:12px;border-radius:var(--r);max-height:60vh;overflow:auto;white-space:pre-wrap;margin:0}
+#helpDlg{width:min(560px,calc(100vw - 32px))}
+
+/* menu suspenso (⋯ Vídeo, palavra no editor) */
+.menu{position:fixed;z-index:50;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:0 16px 40px -14px rgba(0,0,0,.35);padding:6px;min-width:240px;display:flex;flex-direction:column}
+.menu button,.menu a{display:flex;align-items:center;justify-content:space-between;gap:16px;text-align:left;background:none;border:0;border-radius:var(--r);padding:8px 10px;font-size:14px;text-decoration:none;color:var(--ink)}
+.menu button:hover:not(:disabled),.menu a:hover{background:var(--sunk)}
+.menu button:disabled{opacity:.45}
+.menu small{color:var(--ink-3);font-size:12px}
+.menu .danger{color:var(--red)}
+.menu hr{border:0;border-top:1px solid var(--line);margin:5px 4px}
+
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}

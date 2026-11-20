@@ -1,0 +1,113 @@
+// Utilidades sem estado: DOM, formatação, API, toast, confirmação, cópia, notificação.
+export const $ = s => document.querySelector(s);
+export const $$ = s => [...document.querySelectorAll(s)];
+export const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[m]));
+export const nn = n => String(n).padStart(2, '0');
+export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+export const fmtTs = s => { const d = Math.round((s || 0) * 10) / 10; return `${Math.floor(d / 60)}:${(d % 60).toFixed(1).padStart(4, '0')}`; };
+export const fmtDur = s => { s = Math.round(s || 0); return `${Math.floor(s / 60)}:${nn(s % 60)}`; };
+export const fmtLen = s => { s = Math.round(s || 0); if (s < 60) return `${s} s`; const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}h${nn(m)}` : `${m} min`; };
+export const fmtBytes = b => b >= 1 << 30 ? (b / (1 << 30)).toLocaleString('pt-BR', {maximumFractionDigits: 1}) + ' GB'
+  : (b / (1 << 20)).toLocaleString('pt-BR', {maximumFractionDigits: b < 10 << 20 ? 1 : 0}) + ' MB';
+export const fmtN = n => n >= 1e6 ? (n / 1e6).toLocaleString('pt-BR', {maximumFractionDigits: 1}) + ' mi'
+  : n >= 1e3 ? Math.round(n / 1e3).toLocaleString('pt-BR') + ' mil' : String(Math.round(n || 0));
+export const fmtAge = d => d < 1 ? 'hoje' : d < 2 ? 'ontem' : `há ${Math.round(d)} dias`;
+export const hhmm = t => new Date(t * 1000).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'});
+export const ddmm = t => new Date(t * 1000).toLocaleDateString('pt-BR', {day: '2-digit', month: '2-digit', year: '2-digit'});
+export const stampDate = st => { const m = /^(\d{4})-(\d\d)-(\d\d)_(\d\d)(\d\d)/.exec(st || ''); return m ? `${m[3]}/${m[2]} às ${m[4]}:${m[5]}` : st; };
+export const ytUrl = id => 'https://www.youtube.com/watch?v=' + id;
+export const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+
+// tarefas: rodando/na fila (ocupa GPU) e "viva" (inclui esperando nova tentativa)
+export const active = j => !!j && (j.status === 'running' || j.status === 'queued');
+export const running = j => !!j && ['running', 'queued', 'waiting'].includes(j.status);
+
+// localStorage pode falhar (janela anônima, bloqueio): nunca derruba a página
+export const store = {
+  get(k, def = null) { try { const v = localStorage.getItem(k); return v === null ? def : JSON.parse(v); } catch { return def; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
+export async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  let j = null; try { j = await r.json(); } catch {}
+  if (!r.ok) throw new Error(j && j.error || `o servidor respondeu ${r.status}`);
+  return j;
+}
+
+let toastTimer;
+export function toast(msg, {undo, error} = {}) {
+  const t = $('#toast'), u = $('#toastUndo');
+  $('#toastMsg').textContent = msg;
+  t.classList.toggle('err', !!error);
+  u.hidden = !undo;
+  u.onclick = undo ? () => { t.classList.remove('on'); undo(); } : null;
+  t.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('on'), undo ? 6000 : error ? 5000 : 1800);
+}
+export const fail = (what, e) => toast(`${what}: ${e.message}`, {error: true});
+
+export async function copy(text, msg) {
+  try { await navigator.clipboard.writeText(text); }
+  catch { const a = document.createElement('textarea'); a.value = text; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); }
+  toast(msg);
+}
+
+// danger: botão vermelho só quando a ação apaga algo
+export function confirmBox({title, body, ok, extra = '', danger = true}) {
+  const d = $('#confirmDlg');
+  $('#cTitle').textContent = title; $('#cBody').textContent = body; $('#cExtra').innerHTML = extra;
+  const b = $('#cOk'); b.textContent = ok; b.className = 'btn' + (danger ? ' danger' : ' go');
+  d.returnValue = '';
+  d.showModal(); b.focus();
+  return new Promise(res => d.addEventListener('close', () => res(d.returnValue === 'ok'), {once: true}));
+}
+
+export function askNotify() {
+  try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch {}
+}
+const BASE_TITLE = document.title;
+let unseen = 0;
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { unseen = 0; document.title = BASE_TITLE; } });
+export function notify(title, body, ok) {
+  toast(body ? `${title}: ${body}` : title, {error: !ok});
+  if (!document.hidden) return;
+  unseen++; document.title = `(${unseen}) ${ok ? '✓' : '!'} ${BASE_TITLE}`;
+  try { if ('Notification' in window && Notification.permission === 'granted') {
+    const n = new Notification(title, {body: body || '', tag: 'mesa-' + title});
+    n.onclick = () => { window.focus(); n.close(); };
+  } } catch {}
+}
+
+// menu suspenso ancorado num botão; fecha com clique fora ou Esc
+let openMenu = null;
+export function closeMenu() {
+  if (!openMenu) return;
+  openMenu.el.remove(); openMenu.anchor?.setAttribute('aria-expanded', 'false');
+  document.removeEventListener('pointerdown', openMenu.away, true);
+  openMenu = null;
+}
+export function showMenu(anchor, html, onPick, {x, y} = {}) {
+  closeMenu();
+  const el = document.createElement('div');
+  el.className = 'menu'; el.setAttribute('role', 'menu'); el.innerHTML = html;
+  document.body.appendChild(el);
+  const r = anchor ? anchor.getBoundingClientRect() : {left: x, right: x, bottom: y, top: y};
+  const w = el.offsetWidth, h = el.offsetHeight;
+  el.style.left = Math.max(8, Math.min(innerWidth - w - 8, (anchor && r.right > innerWidth / 2 ? r.right - w : r.left))) + 'px';
+  el.style.top = (r.bottom + 6 + h > innerHeight ? Math.max(8, r.top - h - 6) : r.bottom + 6) + 'px';
+  anchor?.setAttribute('aria-expanded', 'true');
+  const away = e => { if (!el.contains(e.target) && e.target !== anchor) closeMenu(); };
+  document.addEventListener('pointerdown', away, true);
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-mi]'); if (!b || b.disabled) return;
+    if (b.tagName === 'A') { setTimeout(closeMenu); return; }  // link: deixa o navegador abrir antes de fechar
+    closeMenu(); onPick(b.dataset.mi, b);
+  });
+  el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closeMenu(); anchor?.focus(); } });
+  openMenu = {el, anchor, away};
+  el.querySelector('[data-mi]:not(:disabled)')?.focus();
+  return el;
+}
+export const menuOpen = () => !!openMenu;

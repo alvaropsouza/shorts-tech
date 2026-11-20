@@ -1,0 +1,279 @@
+// Vídeos em alta (discover.py): ranking, filtros, temas de busca, login do YouTube, canais bloqueados.
+import {$, $$, esc, nn, fmtN, fmtAge, fmtLen, hhmm, ddmm, stampDate, ytUrl, api, toast, fail, copy, confirmBox, askNotify, store, active, running} from './util.js';
+import {D, UI, allThemes, multiTheme, themeName, pickTheme} from './state.js';
+import {renderHome, Q720} from './home.js';
+import {openSource} from './nav.js';
+import {kickPoll, openLog, openReport} from './tasks.js';
+
+function cookieInfo(ck) {
+  if (!ck) return null;
+  if (ck.mode === 'browser') return {cls: 'ok', text: `Login: cookies do ${ck.browser}`, long: `O pipeline usa os cookies do ${ck.browser} (YT_COOKIES_BROWSER).`};
+  if (ck.mode === 'none') return {cls: ck.last_bot ? 'bad' : '', text: ck.last_bot ? 'YouTube bloqueou: configurar login' : 'Login do YouTube: não configurado',
+    long: ck.last_bot ? `O YouTube recusou um download às ${hhmm(ck.last_bot)}. Sem cookies, o jeito é esperar algumas horas ou configurar abaixo.` : 'Sem cookies: funciona até o YouTube pedir login.'};
+  if (!ck.logged) return {cls: 'bad', text: 'cookies.txt sem login', long: 'O cookies.txt não tem cookies de sessão do YouTube/Google: exporte de novo com a conta logada.'};
+  if (ck.expired) return {cls: 'bad', text: 'Cookies vencidos', long: `Os cookies de login venceram em ${ddmm(ck.expires)}. Exporte de novo.`};
+  if (ck.rejected) return {cls: 'bad', text: 'Cookies recusados', long: 'O YouTube recusou mesmo com o cookies.txt atual (sessão encerrada ou trocada pelo navegador). Exporte de novo, numa janela anônima.'};
+  return {cls: 'ok', text: `Login OK · vence ${ddmm(ck.expires)}`, long: `cookies.txt com login, válido até ${ddmm(ck.expires)}.`};
+}
+
+export async function loadDisc(run) {
+  let d;
+  try { d = await api('/api/discover' + (run ? '?run=' + encodeURIComponent(run) : (D.data && D.data.stamp && D.keepRun ? '?run=' + encodeURIComponent(D.data.stamp) : ''))); }
+  catch (e) { $('#dGrid').innerHTML = `<p class="empty-note">Não deu para ler a descoberta: ${esc(e.message)}</p>`; return; }
+  const finished = D.data && running(D.data.job) && d.job && !running(d.job);
+  D.data = d;
+  if (finished) {
+    D.keepRun = false;
+    if (d.job.status === 'ok') { toast('Busca concluída'); return loadDisc(); }
+    toast(d.job.status === 'cancelled' ? 'Busca cancelada' : 'A busca falhou: veja o log', {error: d.job.status === 'error'});
+  }
+  renderDisc();
+  if (UI.view === 'home') renderHome();
+  schedulePoll();
+}
+function schedulePoll() {
+  clearTimeout(D.timer);
+  const d = D.data; if (!d) return;
+  const all = [...d.items, ...(d.prepared || [])];
+  const busy = active(d.job) || all.some(v => active(v.job));
+  const waiting = all.some(v => v.job && v.job.status === 'waiting');
+  if (busy || waiting) D.timer = setTimeout(() => loadDisc(), busy ? (UI.view === 'home' ? 1500 : 5000) : 10000);
+}
+
+function discVisible() {
+  const f = D.f;
+  return D.data.items.filter(v => (f.showHidden || !v.hidden) && (!f.hideCut || !v.cuts)
+    && (!f.theme || (v.themes || []).includes(f.theme))
+    && (!f.onlyOk || v.permission === 'sim') && (!f.product || (v.product_hits || []).length));
+}
+
+function renderDisc() {
+  const d = D.data;
+  $('#dWhen').textContent = d.stamp ? `busca de ${stampDate(d.stamp)} · ${d.items.length} vídeos` : 'nenhuma busca ainda';
+  const sel = $('#dRun');
+  sel.hidden = d.runs.length < 2;
+  sel.innerHTML = d.runs.map(r => `<option value="${esc(r)}"${r === d.stamp ? ' selected' : ''}>${esc(stampDate(r))}</option>`).join('');
+  const bl = d.blocked || [];
+  $('#dBlocked').hidden = !bl.length; $('#dBlocked').textContent = `Canais bloqueados (${bl.length})`;
+  const ci = cookieInfo(d.health && d.health.cookies), ck = $('#dCk');
+  ck.hidden = !ci;
+  if (ci) { ck.className = 'ckchip ' + ci.cls; ck.textContent = ci.text; ck.title = ci.long; $('#ckState').textContent = ci.long; }
+  renderThemes();
+  if (!$('#dDays').dataset.set) { $('#dDays').value = String(d.days || 14); if (!$('#dDays').value) $('#dDays').value = '14'; $('#dDays').dataset.set = 1; }
+  const j = d.job, busy = running(j);
+  $('#dRunBtn').disabled = busy; $('#dRunBtn').textContent = busy ? 'Buscando…' : 'Buscar agora';
+  $('#dCancel').hidden = !busy; $('#dLog').hidden = !j;
+  const line = $('#dJob');
+  line.textContent = j ? (busy ? (j.lines[0] || 'começando…') : j.status === 'ok' ? '' : j.status === 'cancelled' ? 'busca cancelada'
+    : j.bot ? 'o YouTube bloqueou a busca (anti-robô): veja o selo de login' : 'a busca falhou') : '';
+  line.classList.toggle('err', !!j && j.status === 'error');
+  line.title = line.textContent;
+  $$('.chip[data-df]').forEach(b => b.setAttribute('aria-pressed', String(!!D.f[b.dataset.df])));
+  const list = discVisible(), grid = $('#dGrid');
+  if (!d.items.length) { grid.innerHTML = '<p class="empty-note">Nenhuma busca feita ainda. Clique em <b>Buscar agora</b>: leva uns minutos (procura nas buscas e canais dos temas marcados).</p>'; return; }
+  if (!list.length) { grid.innerHTML = '<p class="empty-note">Nenhum vídeo com esses filtros.</p>'; return; }
+  grid.innerHTML = list.map(v => card(v, d.items.indexOf(v) + 1)).join('');
+}
+
+function renderThemes() {
+  const d = D.data, ts = d.themes || [], busy = running(d.job), ids = ts.map(t => t.id);
+  if (!D.sel) D.sel = ts.filter(t => t.on).map(t => t.id);
+  D.sel = D.sel.filter(id => ids.includes(id));
+  if (!D.sel.length && ts.length) D.sel = [ts[0].id];
+  $('#dThemes').innerHTML = '<span class="lbl">Buscar em:</span>' + ts.map(t =>
+    `<button class="chip theme" data-th="${esc(t.id)}" aria-pressed="${D.sel.includes(t.id)}"${busy ? ' disabled' : ''}
+      title="${esc(t.queries.length + ' buscas' + (t.channels.length ? ' · ' + t.channels.length + ' canais' : '') + ': ' + t.queries.join(', '))}">${esc(t.name)}</button>`).join('')
+    + '<button class="linkbtn" id="dThEdit">editar temas</button>';
+  const inRun = [...new Set(d.items.flatMap(v => v.themes || []))];  // filtro de resultado: só se a busca tem mais de um tema
+  const tf = $('#dTf');
+  if (D.f.theme && !inRun.includes(D.f.theme)) D.f.theme = '';
+  tf.hidden = inRun.length < 2;
+  tf.innerHTML = '<option value="">Todos os temas</option>' + inRun.map(id => `<option value="${esc(id)}"${id === D.f.theme ? ' selected' : ''}>${esc(themeName(id))}</option>`).join('');
+}
+$('#dThemes').addEventListener('click', e => {
+  if (e.target.closest('#dThEdit')) return openThemes();
+  const b = e.target.closest('[data-th]'); if (!b) return;
+  const id = b.dataset.th;
+  if (D.sel.includes(id)) { if (D.sel.length === 1) return toast('Escolha pelo menos um tema'); D.sel = D.sel.filter(x => x !== id); }
+  else D.sel.push(id);
+  renderThemes();
+});
+const saveF = () => store.set('shorts-disc-f', D.f);
+$('#dTf').onchange = e => { D.f.theme = e.target.value; saveF(); renderDisc(); };
+
+/* ---------- temas ---------- */
+const TH = {edit: null};
+function openThemes() { showThemeList(); if (!$('#themeDlg').open) $('#themeDlg').showModal(); }
+function showThemeList() {
+  const ts = allThemes();
+  $('#thTitle').textContent = 'Temas de busca'; $('#thList').hidden = false; $('#thForm').hidden = true;
+  $('#thItems').innerHTML = ts.map(t => `<li><div class="info"><b>${esc(t.name)}</b><span>${t.queries.length} buscas · ${t.keywords.length ? 'filtro: ' + esc(t.keywords.slice(0, 4).join(', ')) + (t.keywords.length > 4 ? '…' : '') : t.filter === 'tech' ? 'filtro embutido de tecnologia' : 'sem filtro'}${t.channels.length ? ' · ' + t.channels.length + ' canais' : ''} · ${t.profile ? 'com perfil' : 'perfil padrão'}</span></div>
+    <button class="btn ghost sm" data-te="${esc(t.id)}">Editar</button>${ts.length > 1 ? `<button class="linkbtn" data-td="${esc(t.id)}">apagar</button>` : ''}</li>`).join('');
+}
+function showThemeForm(t) {
+  TH.edit = t ? t.id : null;
+  $('#thTitle').textContent = t ? 'Editar tema' : 'Novo tema';
+  $('#thList').hidden = true; $('#thForm').hidden = false;
+  $('#thName').value = t ? t.name : '';
+  $('#thQ').value = t ? t.queries.join('\n') : '';
+  $('#thK').value = t ? t.keywords.join(', ') : '';
+  $('#thTech').checked = !!(t && t.filter === 'tech');
+  $('#thP').value = (t && t.profile) || '';
+  $('#thH').value = ((t && t.hashtags) || []).join(' ');
+  const own = new Set(t ? t.channels : []), chs = (D.data && D.data.channels) || [];
+  $('#thCh').innerHTML = chs.length ? chs.map(n => `<label><input type="checkbox" value="${esc(n)}"${own.has(n) ? ' checked' : ''}> ${esc(n)}</label>`).join('')
+    : '<span class="meta-sub">Nenhum canal com endereço em discover.json.</span>';
+  $('#thName').focus();
+}
+$('#thNew').onclick = () => showThemeForm(null);
+$('#thBack').onclick = showThemeList;
+$('#thItems').addEventListener('click', async e => {
+  const ed = e.target.closest('[data-te]'), del = e.target.closest('[data-td]'), ts = allThemes();
+  if (ed) return showThemeForm(ts.find(t => t.id === ed.dataset.te));
+  if (del) {
+    const t = ts.find(x => x.id === del.dataset.td);
+    $('#themeDlg').close();
+    const ok = await confirmBox({title: `Apagar o tema ${t.name}?`, body: 'As buscas deste tema saem do discover.json. Buscas já feitas continuam na lista.', ok: 'Apagar'});
+    if (ok) { try { D.data.themes = (await api('/api/themes/delete', {id: t.id})).themes; toast('Tema apagado'); renderThemes(); renderHome(); } catch (err) { fail('Não deu para apagar', err); } }
+    openThemes();
+  }
+});
+$('#thForm').onsubmit = async e => {
+  e.preventDefault();
+  const body = {id: TH.edit, name: $('#thName').value.trim(),
+    queries: $('#thQ').value.split('\n').map(x => x.trim()).filter(Boolean),
+    keywords: $('#thK').value.split(',').map(x => x.trim()).filter(Boolean),
+    tech_filter: $('#thTech').checked, profile: $('#thP').value, hashtags: $('#thH').value,
+    channels: [...$('#thCh').querySelectorAll('input:checked')].map(i => i.value)};
+  try {
+    const r = await api('/api/themes/save', body);
+    D.data.themes = r.themes;
+    if (!TH.edit && D.sel && !D.sel.includes(r.id)) D.sel.push(r.id);
+    toast(TH.edit ? 'Tema salvo' : 'Tema criado e marcado para a próxima busca');
+    renderThemes(); renderHome(); showThemeList();
+  } catch (err) { fail('Não deu para salvar', err); }
+};
+
+/* ---------- estado de preparo/geração no card ---------- */
+const steps3 = (names, cur) => `<div class="steps3">${names.map((n, i) => `<span class="${i < cur ? 'done' : i === cur ? 'on' : ''}">${i < cur ? '✓ ' : ''}${n}</span>`).join('<span>›</span>')}</div>`;
+function shortsState(v, j) {
+  if (j.status === 'queued') return '<div class="vstate">Na fila para gerar cortes (espera a GPU)…</div>';
+  if (j.status === 'running') {
+    const pr = j.progress || {};
+    return `<div class="vstate"><div class="ph"><span>${esc(pr.label || 'Claude começando…')}</span><span>${j.started ? 'há ' + fmtLen(Date.now() / 1000 - j.started) : ''}</span></div>
+      <div class="prog indet"><i></i></div>${steps3(pr.steps || [], pr.stage || 0)}</div>`;
+  }
+  if (j.status === 'waiting') return `<div class="vstate err">Limite de uso do Claude atingido. Gera sozinho às ${hhmm(j.retry_at)}. <button class="linkbtn" data-va="retry" data-m="retry">tentar agora</button></div>`;
+  if (j.status === 'error') return '<div class="vstate err">A geração de cortes falhou. <button class="linkbtn" data-va="log" data-m="log">ver log</button></div>';
+  if (j.status === 'cancelled') return '<div class="vstate">Geração de cortes cancelada</div>';
+  if (j.status === 'ok' && !v.cuts) return '<div class="vstate">O Claude terminou sem cortes bons neste vídeo. <button class="linkbtn" data-va="report" data-m="report">ver por quê</button></div>';
+  return null;
+}
+export function vstate(v) {
+  const j = v.job;
+  if (j && j.kind === 'shorts') { const s = shortsState(v, j); if (s) return s; }
+  if (j && j.status === 'queued') return '<div class="vstate">Na fila para preparar…</div>';
+  if (j && j.status === 'waiting') return `<div class="vstate err">Bloqueado pelo YouTube. Nova tentativa às ${hhmm(j.retry_at)} (${j.attempt + 1}/${j.max_tries}). <button class="linkbtn" data-va="retry">tentar agora</button> · <button class="linkbtn" data-va="ckhelp">configurar login</button></div>`;
+  if (j && j.status === 'running') {
+    const pr = j.progress;
+    if (!pr) return `<div class="vstate">${esc(j.lines[0] || 'Preparando…')}<div class="prog indet"><i></i></div></div>`;
+    const cur = pr.phase === 'transcribe' || pr.phase === 'model' ? 1 : 0;
+    return `<div class="vstate"><div class="ph"><span>${esc(pr.label)}${pr.phase === 'merge' || pr.phase === 'model' ? '…' : ` <b>${pr.pct}%</b>`}</span><span>${pr.left ? `faltam ${esc(pr.left)}` : ''}</span></div>
+      <div class="prog"><i style="width:${pr.overall}%"></i></div>${steps3(['baixar', 'transcrever', 'cortar no /shorts'], cur)}</div>`;
+  }
+  if (v.cuts) return `<div class="vstate ok">${v.cuts} ${v.cuts > 1 ? 'cortes feitos' : 'corte feito'}</div>`;
+  if (v.prepared) return '<div class="vstate ok">Baixado e transcrito: pronto para cortar</div>';
+  if (j && j.status === 'error' && j.bot) return '<div class="vstate err">O YouTube pediu login (checagem anti-robô). <button class="linkbtn" data-va="ckhelp">como resolver</button> · <button class="linkbtn" data-va="log">log</button></div>';
+  if (j && j.status === 'error') return '<div class="vstate err">O preparo falhou. <button class="linkbtn" data-va="log">ver log</button></div>';
+  if (j && j.status === 'cancelled') return '<div class="vstate">Preparo cancelado</div>';
+  if (v.started) return '<div class="vstate">Download começado (incompleto)</div>';
+  return '';
+}
+
+function card(v, rank) {
+  const out = v.outlier || 0, prep = running(v.job), perm = v.permission || '?';
+  const p3 = ['sim', '?', 'nao'].map(p => `<button data-va="perm" data-p="${p}" aria-pressed="${perm === p}" title="${p === 'sim' ? 'Canal autoriza cortes' : p === 'nao' ? 'Canal não autoriza cortes' : 'Permissão não confirmada'}">${p === 'nao' ? 'não' : p}</button>`).join('');
+  return `<article class="vcard${v.hidden || perm === 'nao' ? ' dim' : ''}" data-id="${esc(v.id)}">
+    <a class="vthumb" href="${esc(v.url || ytUrl(v.id))}" target="_blank" rel="noopener" tabindex="-1">
+      <img src="https://i.ytimg.com/vi/${encodeURIComponent(v.id)}/mqdefault.jpg" alt="" loading="lazy">
+      <span class="rk">${nn(rank)}</span><span class="du">${fmtLen(v.duration)}</span>
+      ${out >= 3 ? `<span class="hot">${Math.round(out)}× o normal</span>` : ''}
+    </a>
+    <div class="vbody">
+      <a class="t" href="${esc(v.url || ytUrl(v.id))}" target="_blank" rel="noopener" title="${esc(v.title)}">${esc(v.title)}</a>
+      <div class="ch"><span>${esc(v.channel)} · ${fmtAge(v.age_days || 0)}</span><span class="perm3" role="group" aria-label="Permissão de corte do canal">${p3}</span></div>
+      <div class="stats">
+        <div><b>${fmtN(v.views)}</b><span>views</span></div>
+        <div><b>${fmtN(v.heat)}</b><span>/dia</span></div>
+        <div class="${out >= 3 ? 'up' : ''}"><b>${out ? (out >= 10 ? Math.round(out) : out.toLocaleString('pt-BR', {maximumFractionDigits: 1})) + '×' : '–'}</b><span>× canal</span></div>
+      </div>
+      <div class="tags">${multiTheme() ? (v.vtheme ? `<span class="tag theme" title="Cortes deste vídeo seguem o perfil deste tema">para: ${esc(themeName(v.vtheme))}</span>`
+        : (v.themes || []).map(t => `<span class="tag theme">${esc(themeName(t))}</span>`).join('')) : ''}${v.dev ? '<span class="tag via" title="Voltado para quem programa: perde posição no ranking">público dev</span>' : ''}${(v.product_hits || []).slice(0, 4).map(h => `<span class="tag">produto: ${esc(h)}</span>`).join('')}${v.via ? `<span class="tag via">${esc(v.via)}</span>` : ''}</div>
+      ${vstate(v)}
+      <div class="vacts">
+        ${prep ? `<button class="btn ghost sm" data-va="cancel">${v.job.kind === 'shorts' ? 'Cancelar geração' : 'Cancelar preparo'}</button><button class="linkbtn" data-va="log">ver log</button>`
+          : v.cuts ? '<button class="btn ghost" data-va="see">Ver cortes</button>'
+          : v.prepared ? '<button class="btn" data-va="gen" title="O Claude lê a transcrição, escolhe os melhores momentos e renderiza (uns 10–20 min)">Gerar cortes</button>'
+          : `<button class="btn" data-va="prepcut" title="Baixa, transcreve e o Claude escolhe e renderiza os cortes sozinho">Preparar e cortar</button><button class="btn ghost" data-va="prep" title="Só baixa e transcreve (qualidade: caixa 720p lá em cima)">Só preparar</button>`}
+      </div>
+      <div class="vmore">${prep ? '' : '<button class="linkbtn" data-va="cmd" title="Copia o comando para colar no Claude Code">Copiar /shorts</button>'}
+        <button class="linkbtn" data-va="hide">${v.hidden ? 'Restaurar' : 'Descartar'}</button>
+        <button class="linkbtn" data-va="block" title="Nunca mais mostrar vídeos de ${esc(v.channel)} no Descobrir">Bloquear canal</button></div>
+    </div>
+  </article>`;
+}
+
+$('#dGrid').addEventListener('click', async e => {
+  const b = e.target.closest('[data-va]'); if (!b) return;
+  const id = b.closest('.vcard').dataset.id, v = D.data.items.find(x => x.id === id); if (!v) return;
+  const a = b.dataset.va;
+  try {
+    if (a === 'prep' || a === 'prepcut' || a === 'gen') {
+      if (v.permission === 'nao' && !(await confirmBox({title: 'Canal não autoriza cortes', body: `${v.channel} está marcado como "não autoriza". Continuar mesmo assim?`, ok: 'Continuar'}))) return;
+      askNotify();
+      const theme = pickTheme(v);
+      if (a === 'gen') { await api('/api/shorts/run', {id, theme}); toast('O Claude está escolhendo os cortes. Aviso quando acabar.'); }
+      else {
+        await api('/api/prepare', {id, title: v.title, max_height: Q720() ? 720 : null, then_shorts: a === 'prepcut', theme});
+        toast(a === 'prepcut' ? 'Preparando; depois o Claude gera os cortes' : `Preparo${Q720() ? ' em 720p' : ''} iniciado`);
+      }
+      kickPoll();
+    } else if (a === 'cancel') { if (v.job) await api('/api/jobs/cancel', {key: v.job.key}); }
+    else if (a === 'report') return openReport(id, v.title);
+    else if (a === 'cmd') return copy('/shorts ' + ytUrl(id), 'Comando copiado: cole no Claude Code');
+    else if (a === 'hide') { await api('/api/discover/hide', {id, hidden: !v.hidden}); toast(v.hidden ? 'Vídeo restaurado' : 'Vídeo descartado'); }
+    else if (a === 'perm') { await api('/api/permission', {channel: v.channel, permission: b.dataset.p, url: v.channel_url}); toast(`Permissão de ${v.channel}: ${b.dataset.p === 'nao' ? 'não' : b.dataset.p}`); }
+    else if (a === 'log') return openLog(v.job ? v.job.key : 'prepare:' + id, v.title);
+    else if (a === 'ckhelp') return $('#ckDlg').showModal();
+    else if (a === 'block') {
+      const n = D.data.items.filter(x => x.channel === v.channel).length;
+      if (!(await confirmBox({title: `Bloquear ${v.channel}?`, body: `${n} ${n > 1 ? 'vídeos somem' : 'vídeo some'} desta lista e as próximas buscas ignoram o canal. Dá para desbloquear em "Canais bloqueados".`, ok: 'Bloquear canal'}))) return;
+      await api('/api/block', {channel: v.channel, url: v.channel_url, channel_id: v.channel_id}); toast(`${v.channel} bloqueado`);
+    }
+    else if (a === 'retry') { await api('/api/jobs/retry', {key: v.job ? v.job.key : 'prepare:' + id}); toast('Tentando de novo'); }
+    else if (a === 'see') return openSource(id);
+  } catch (err) { return fail('Não deu', err); }
+  loadDisc();
+});
+$$('.chip[data-df]').forEach(b => b.onclick = () => { D.f[b.dataset.df] = !D.f[b.dataset.df]; saveF(); renderDisc(); });
+$('#dRun').onchange = e => { D.keepRun = e.target.value !== D.data.runs[0]; loadDisc(e.target.value); };
+$('#dRunBtn').onclick = async () => {
+  try { await api('/api/discover/run', {days: +$('#dDays').value, themes: D.sel}); D.keepRun = false; toast('Buscando vídeos em alta: leva uns minutos'); }
+  catch (e) { return fail('Não deu para buscar', e); }
+  loadDisc(); kickPoll();
+};
+$('#dCancel').onclick = async () => { try { await api('/api/jobs/cancel', {key: 'discover'}); } catch (e) { fail('Não deu para cancelar', e); } loadDisc(); };
+$('#dLog').onclick = () => openLog('discover', 'Busca de vídeos em alta');
+$('#dCk').onclick = () => $('#ckDlg').showModal();
+function renderBlocked() {
+  const bl = (D.data && D.data.blocked) || [];
+  $('#blList').innerHTML = bl.length ? bl.map(n => `<li><div class="info"><b>${esc(n)}</b></div><button class="btn ghost sm" data-unblock="${esc(n)}">Desbloquear</button></li>`).join('')
+    : '<li><div class="info"><span>Nenhum canal bloqueado.</span></div></li>';
+}
+$('#dBlocked').onclick = () => { renderBlocked(); $('#blDlg').showModal(); };
+$('#blList').addEventListener('click', async e => {
+  const b = e.target.closest('[data-unblock]'); if (!b) return;
+  try { await api('/api/block', {channel: b.dataset.unblock, blocked: false}); toast(`${b.dataset.unblock} desbloqueado`); }
+  catch (err) { return fail('Não deu para desbloquear', err); }
+  await loadDisc(); renderBlocked();
+});

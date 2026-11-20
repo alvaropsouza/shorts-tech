@@ -2,524 +2,96 @@
 <html lang="pt-BR"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mesa de corte</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%231C2026'/%3E%3Crect x='5' y='3' width='6' height='10' fill='%23E6ECF1'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%231C2026'/%3E%3Crect x='5' y='3' width='6' height='10' rx='1' fill='%23F3F5F7'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
-<style>
-:root{
-  --light:#E6ECF1;      /* mesa de luz */
-  --film:#1C2026;       /* película */
-  --film-2:#2A3038;     /* ponta de filme (leader) */
-  --steel:#8C96A1;      /* perfuração / bordas */
-  --steel-ink:#56606B;  /* texto secundário legível sobre claro */
-  --red:#C42A2F;        /* lápis vermelho */
-  --tape:#2F7D5B;       /* fita de aprovado/publicado */
-  --paper:#FBFCFD;      /* papel de anotação */
-  --field:#EEF2F5;
-  --slate:"Archivo",system-ui,sans-serif;
-  --text:"Atkinson Hyperlegible",system-ui,sans-serif;
-  --bar:64px;
-}
-*{box-sizing:border-box}
-html,body{margin:0;height:100%;overflow:hidden}  /* a tela nunca rola: só os painéis rolam por dentro */
-[hidden]{display:none!important}  /* regras de display não podem ressuscitar elementos escondidos */
-body{display:grid;grid-template-rows:auto minmax(0,1fr);height:100dvh}
-body{background:var(--light);color:var(--film);font:15px/1.5 var(--text);-webkit-font-smoothing:antialiased}
-button,input{font:inherit;color:inherit}
-button{cursor:pointer}
-a{color:inherit}
-:focus-visible{outline:2px solid var(--red);outline-offset:2px}
-.slate{font-family:var(--slate);font-stretch:72%}
-kbd{font:600 11px/1 var(--slate);font-stretch:90%;border:1px solid currentColor;border-radius:3px;padding:2px 4px;opacity:.7;margin-left:6px;vertical-align:1px}
-
-/* ---------- barra ---------- */
-.bar{min-height:var(--bar);display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 16px 8px 20px}
-.brand{font:800 22px/1 var(--slate);font-stretch:68%;letter-spacing:.01em;margin:0;white-space:nowrap;flex:none}
-.counts{display:flex;gap:2px;flex:none}
-.count{background:none;border:0;border-radius:3px;padding:6px 8px;display:flex;align-items:baseline;gap:5px;color:var(--steel-ink);white-space:nowrap}
-.count b{font:700 24px/1 var(--slate);font-stretch:70%;color:var(--film)}
-.count:hover{background:rgba(140,150,161,.16)}
-.count[aria-pressed=true]{background:var(--film);color:var(--paper)}
-.count[aria-pressed=true] b{color:var(--paper)}
-.count.warnf b{color:var(--red)}
-.count.warnf[aria-pressed=true]{background:var(--red)}
-.count.warnf[aria-pressed=true] b{color:var(--paper)}
-.mix{font-size:13px;color:var(--steel-ink);padding:6px 10px;white-space:nowrap}
-.mix b{font:700 18px/1 var(--slate);font-stretch:70%;color:var(--film)}
-.mix.off b{color:var(--red)}
-.tools{display:flex;align-items:center;gap:12px;margin-left:auto;flex:0 1 auto;min-width:0}
-.search{flex:0 1 240px;min-width:120px;background:var(--paper);border:1px solid var(--steel);border-radius:3px;padding:7px 10px}
-.search::placeholder{color:var(--steel-ink)}
-.tool{background:none;border:1px solid transparent;border-radius:3px;padding:6px 10px;color:var(--steel-ink)}
-.tool:hover{border-color:var(--steel);color:var(--film)}
-.tool b{color:var(--film)}
-.vol{display:flex;align-items:center;gap:4px}
-.vol .tool{padding:4px 6px;display:grid;place-items:center}
-.vol input{width:90px;accent-color:var(--film)}
-.vol span{font:600 14px/1 var(--slate);font-stretch:80%;color:var(--steel-ink);min-width:3ch}
-.vol .x{display:none}
-.vol.muted .x{display:block}.vol.muted .w1,.vol.muted .w2{display:none}
-.vol.low .w2{display:none}
-.vol.muted input{opacity:.45}
-
-/* ---------- mesa ---------- */
-.desk{display:grid;grid-template-columns:184px minmax(0,1fr) minmax(340px,430px);min-height:0}
-
-/* tira de filme */
-.strip{min-height:0;margin:4px 0 16px 16px;background:var(--film);border-radius:3px;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:var(--steel) var(--film);
-  --hole:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='18'%3E%3Crect y='5' width='10' height='8' rx='2' fill='%23E6ECF1'/%3E%3C/svg%3E");
-  background-image:var(--hole),var(--hole);background-repeat:repeat-y;background-size:10px 18px;background-position:5px 0,calc(100% - 5px) 0;background-attachment:local}
-.reel{padding:10px 20px 10px 30px;display:flex;flex-direction:column}
-.leader{background:var(--film-2);border:0;border-radius:2px;margin:10px 0 6px;padding:10px 10px 12px;text-align:left;color:var(--paper)}
-.leader:first-child{margin-top:0}
-.leader .t{font:600 13px/1.2 var(--slate);font-stretch:78%;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.leader .c{font-size:11px;color:var(--steel);margin-top:4px}
-.frame{position:relative;display:block;width:100%;padding:0;margin:5px 0;border:0;background:#000;border-radius:2px;aspect-ratio:9/16}
-.frame .pic{position:absolute;inset:0;overflow:hidden;border-radius:2px}
-.frame video{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none;transition:opacity .2s}
-.frame .edge{position:absolute;left:-15px;top:6px;writing-mode:vertical-rl;transform:rotate(180deg);font:600 9px/1 var(--slate);font-stretch:85%;letter-spacing:.08em;color:var(--steel);white-space:nowrap;pointer-events:none}
-.frame .num{position:absolute;left:6px;bottom:5px;font:700 15px/1 var(--slate);font-stretch:70%;color:var(--paper);text-shadow:0 1px 2px #000}
-.frame.st-publicado video{opacity:.55}
-.mark{position:absolute;pointer-events:none;overflow:visible;fill:none;stroke-linecap:round;stroke-linejoin:round}
-.mark.ring{inset:-9px -12px -9px -14px;width:calc(100% + 26px);height:calc(100% + 18px);stroke:var(--red);stroke-width:3.5;display:none}
-.frame.is-current .mark.ring{display:block}
-.frame.is-current.drawn .mark.ring path{animation:draw .45s ease-out}
-.mark.check{right:4px;top:4px;width:36px;height:36px;stroke:var(--red);stroke-width:3.5;display:none}
-.frame.st-aprovado .mark.check{display:block}
-.mark.check .halo{stroke:none;stroke-width:7}
-.frame.lowc .mark.check .halo{stroke:var(--paper);opacity:.85}
-.frame.lowc.bright .mark.check .halo{stroke:var(--film)}
-.frame.ticked .mark.check path{animation:draw .35s ease-out}
-.mark.cross{inset:8%;width:84%;height:84%;stroke:var(--red);stroke-width:6;display:none}
-.frame.striking .mark.cross{display:block}
-.frame.striking .mark.cross path{animation:draw .28s ease-out}
-.mark path{stroke-dasharray:400;stroke-dashoffset:0}
-@keyframes draw{from{stroke-dashoffset:400}to{stroke-dashoffset:0}}
-.tape{position:absolute;left:-7px;right:-7px;bottom:16%;height:22px;display:none;align-items:center;justify-content:center;background:var(--tape);color:var(--paper);font:700 12px/1 var(--slate);font-stretch:80%;letter-spacing:.04em;transform:rotate(-5deg);
-  clip-path:polygon(0 8%,3% 0,6% 10%,9% 0,100% 0,97% 12%,100% 28%,97% 46%,100% 64%,97% 82%,100% 100%,7% 100%,4% 90%,1% 100%,3% 74%,0 52%,3% 30%);box-shadow:0 1px 2px rgba(0,0,0,.3)}
-.frame.st-publicado .tape{display:flex}
-.frame.taped .tape{animation:stick .26s ease-out;transform-origin:0 50%}
-@keyframes stick{from{transform:rotate(-5deg) scaleX(0)}to{transform:rotate(-5deg) scaleX(1)}}
-.frame .warn{position:absolute;left:5px;top:3px;font:800 22px/1 var(--slate);font-stretch:70%;color:var(--red);text-shadow:0 0 2px var(--paper),0 0 3px var(--paper);display:none}
-.frame.has-warn .warn{display:block}
-.reel .none{color:var(--steel);font-size:13px;padding:16px 2px}
-
-/* palco */
-.stage{min-width:0;min-height:0;display:grid;grid-template-rows:minmax(0,1fr) auto auto;gap:12px;padding:4px 24px 16px;justify-items:center}
-.screen{min-height:0;height:100%;background:var(--film);border-radius:4px;padding:14px;display:flex;align-items:center;justify-content:center}
-.mtabs{display:none}
-.screen video{height:100%;max-height:100%;width:auto;aspect-ratio:9/16;max-width:100%;background:#000;display:block;border-radius:2px}
-.screen .blank{color:var(--steel);max-width:28ch;text-align:center;padding:40px 10px}
-.statebar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center}
-.nav{background:none;border:1px solid var(--steel);border-radius:3px;width:36px;height:36px;display:grid;place-items:center;color:var(--film)}
-.nav:hover{background:var(--paper)}
-.states{display:flex;border:1px solid var(--steel);border-radius:3px;overflow:hidden;background:var(--paper)}
-.states button{border:0;background:none;padding:8px 14px;color:var(--steel-ink);border-right:1px solid var(--light)}
-.states button:last-child{border-right:0}
-.states button:hover{color:var(--film);background:var(--field)}
-.states button[aria-pressed=true]{color:var(--paper);background:var(--film)}
-.states button[data-s=aprovado][aria-pressed=true],.states button[data-s=publicado][aria-pressed=true]{background:var(--tape)}
-.del{background:none;border:1px solid transparent;border-radius:3px;padding:8px 12px;color:var(--red)}
-.del:hover{border-color:var(--red);background:var(--paper)}
-.clipmeta{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline;justify-content:center;color:var(--steel-ink);font-size:13px;max-width:640px}
-.clipmeta .dur{font:700 22px/1 var(--slate);font-stretch:70%;color:var(--film)}
-.clipmeta details{flex-basis:100%;text-align:left}
-.clipmeta summary{cursor:pointer;text-align:center}
-.clipmeta details p{margin:6px 0 0;color:var(--film)}
-.kindbtn{background:none;border:1px dashed var(--steel);border-radius:3px;padding:2px 8px;color:var(--steel-ink);font-size:13px}
-.kindbtn:hover{border-color:var(--film);color:var(--film)}
-.kindbtn[aria-pressed=true]{border-style:solid;border-color:var(--film);color:var(--film);font-weight:700}
-
-/* ficha */
-.sheet{min-height:0;margin:4px 16px 16px 0;background:var(--paper);border-radius:3px;box-shadow:0 1px 0 rgba(140,150,161,.5),0 10px 30px -12px rgba(28,32,38,.25);overflow-y:auto;padding:20px 22px 28px}
-.src{padding-bottom:16px;border-bottom:1px solid var(--light);margin-bottom:6px}
-.src a.t{font-weight:700;text-decoration:none;display:block}
-.src a.t:hover{text-decoration:underline}
-.src .ch{color:var(--steel-ink);font-size:13px}
-.perm{margin:10px 0 0;font-size:13px;padding:7px 10px;border-left:3px solid var(--red);background:#FBEDEE;color:#7E1A1E}
-.perm.ok{border-color:var(--tape);background:#EAF4EF;color:#1E5039}
-.linkbtn{background:none;border:0;padding:0;margin-top:10px;font-size:13px;color:var(--steel-ink);text-decoration:underline;text-underline-offset:2px}
-.linkbtn:hover{color:var(--red)}
-.hint{font-size:13px;color:var(--steel-ink);background:var(--field);border-radius:3px;padding:8px 10px;margin:14px 0 0}
-.steps{list-style:none;margin:0;padding:0;counter-reset:step}
-.step{display:grid;grid-template-columns:30px minmax(0,1fr);gap:0 10px;padding:16px 0;border-bottom:1px solid var(--light)}
-.step:last-child{border-bottom:0}
-.step .n{font:700 30px/1 var(--slate);font-stretch:66%;color:var(--steel);position:relative}
-.step.done .n{color:var(--tape)}
-.step.done .n::after{content:"";position:absolute;left:-2px;top:-3px;width:26px;height:30px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 30'%3E%3Cpath d='M2 28 L24 2' stroke='%232F7D5B' stroke-width='2.5' stroke-linecap='round' fill='none'/%3E%3C/svg%3E")}
-.step h3{margin:2px 0 8px;font:650 17px/1.2 var(--slate);font-stretch:85%}
-.field{background:var(--field);border-radius:3px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
-.field.title{font-weight:700;font-size:16px}
-.field.desc{font-size:14px;max-height:230px;overflow:auto}
-.under{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap}
-.chars{font:600 13px/1 var(--slate);font-stretch:85%;color:var(--steel-ink)}
-.chars.over{color:var(--red)}
-.note{font-size:13px;margin:8px 0 0;color:var(--steel-ink)}
-.note.bad{color:var(--red)}
-.note.good{color:var(--tape)}
-.btn{border:1px solid var(--film);background:var(--film);color:var(--paper);border-radius:3px;padding:7px 12px;font-weight:700;font-size:14px;display:inline-flex;align-items:center;text-decoration:none}
-.btn:hover{background:#000}
-.btn.ghost{background:none;color:var(--film);border-color:var(--steel);font-weight:400}
-.btn.ghost:hover{border-color:var(--film);background:var(--field)}
-.btn.go{background:var(--tape);border-color:var(--tape)}
-.btn.go:hover{background:#246247}
-.btn.danger{background:var(--red);border-color:var(--red)}
-.btns{display:flex;gap:8px;flex-wrap:wrap}
-.prod{padding:10px 0;border-top:1px dashed var(--light)}
-.prod:first-child{border-top:0;padding-top:0}
-.prod b{display:block}
-.prod .w{font-size:13px;color:var(--steel-ink);margin:2px 0 6px}
-.prod a{font-size:14px;margin-right:12px}
-.prod .linkbtn{margin-top:0}
-.meta-sub{font-size:13px;color:var(--steel-ink)}
-.capas{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.capa{display:flex;flex-direction:column;gap:4px;align-items:stretch}
-.capa button.pic{padding:0;border:0;border-radius:2px;background:#000;aspect-ratio:9/16;overflow:hidden;position:relative}
-.capa img{width:100%;height:100%;object-fit:cover;display:block}
-.capa button.pic:hover{outline:2px solid var(--film);outline-offset:1px}
-.capa .ts{font:700 17px/1 var(--slate);font-stretch:72%;text-align:center}
-.capa .ts small{display:block;font:400 11px/1.3 var(--text);color:var(--steel-ink)}
-.capa .row{display:flex;justify-content:center;gap:10px;font-size:12px}
-.capa .row .linkbtn{margin:0;font-size:12px}
-.pubdone{color:var(--tape);font-weight:700;margin-right:10px}
-
-/* toast e diálogos */
-.toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,20px);background:var(--film);color:var(--paper);border-radius:3px;padding:10px 14px 10px 16px;display:flex;gap:16px;align-items:center;opacity:0;pointer-events:none;transition:.18s;z-index:20;max-width:calc(100vw - 32px)}
-.toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
-.toast.err{background:var(--red)}
-.toast button{background:none;border:0;color:var(--paper);font-weight:700;text-decoration:underline;text-underline-offset:3px;padding:2px}
-dialog{border:0;border-radius:4px;background:var(--paper);color:var(--film);padding:22px 24px;width:min(460px,calc(100vw - 32px));box-shadow:0 20px 60px -20px rgba(0,0,0,.5)}
-dialog::backdrop{background:rgba(28,32,38,.5)}
-dialog h2{margin:0 0 8px;font:700 22px/1.15 var(--slate);font-stretch:75%}
-dialog p{margin:0 0 12px}
-dialog .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
-.optin{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;background:var(--field);border-radius:3px;font-size:14px}
-.optin input{margin-top:4px;accent-color:var(--red)}
-.optin strong{color:var(--red)}
-.keys{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:6px 0 0;align-items:center}
-.keys dt{text-align:right}
-.keys dt kbd{margin:0 0 0 3px;opacity:1;font-size:12px}
-.keys dd{margin:0}
-#trashDlg{width:min(560px,calc(100vw - 32px))}
-.titems{list-style:none;padding:0;margin:0;max-height:52vh;overflow:auto}
-.titems li{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid var(--light)}
-.titems .info{flex:1;min-width:0}
-.titems .info b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.titems .info span{font-size:13px;color:var(--steel-ink)}
-.empty-note{color:var(--steel-ink);margin:6px 0}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.strip,.sheet,.disc,.step{position:relative}  /* contém os absolutos dentro dos painéis com rolagem */
-
-
-/* ---------- abas ---------- */
-.views{display:flex;flex:none;border:1px solid var(--steel);border-radius:3px;overflow:hidden;background:var(--paper)}
-.views button{white-space:nowrap}
-.vol,.tool{flex:none}
-.views button{border:0;background:none;padding:6px 12px;color:var(--steel-ink);font:650 14px/1.2 var(--slate);font-stretch:85%}
-.views button+button{border-left:1px solid var(--light)}
-.views button[aria-current=page]{background:var(--film);color:var(--paper)}
-.views .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--red);margin-left:6px;vertical-align:1px;animation:pulse 1.2s ease-in-out infinite}
-.views .dot[hidden]{display:none}
-@keyframes pulse{50%{opacity:.25}}
-body[data-view=disc] .desk,body[data-view=disc] .counts,body[data-view=disc] .mix,body[data-view=disc] .vol,body[data-view=disc] #q,body[data-view=disc] .views,body[data-view=disc] .srcname{display:none}
-.brand a{text-decoration:none;color:inherit}
-.srcname{font:650 15px/1.2 var(--slate);font-stretch:85%;color:var(--steel-ink);max-width:34ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto;min-width:0}
-/* seus vídeos (fontes já cortadas) */
-.mine{padding-bottom:20px;margin-bottom:8px;border-bottom:1px solid rgba(140,150,161,.35)}
-.mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px}
-.mcard{background:var(--paper);border-radius:3px;display:grid;grid-template-columns:150px minmax(0,1fr);overflow:hidden;box-shadow:0 1px 0 rgba(140,150,161,.5),0 10px 26px -16px rgba(28,32,38,.35);text-align:left;border:0;padding:0;cursor:pointer;color:inherit}
-.mcard:hover{outline:2px solid var(--film);outline-offset:1px}
-.mcard .th{position:relative;background:var(--film);aspect-ratio:16/9;align-self:start}
-.mcard .th img{width:100%;height:100%;object-fit:cover;display:block}
-.mcard .bd{padding:10px 12px;display:flex;flex-direction:column;gap:6px;min-width:0}
-.mcard .t{font-weight:700;font-size:14px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.mcard .ch{font-size:12px;color:var(--steel-ink)}
-.mcard .st{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--steel-ink)}
-.mcard .st b{font:700 17px/1 var(--slate);font-stretch:72%;color:var(--film);margin-right:3px}
-.mcard .st .rev b{color:var(--red)}
-.mcard{cursor:default}
-.mcard .acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:auto}
-.mcard .acts .btn{padding:5px 10px;font-size:13px}
-.mcard.done{opacity:.7}
-.mcard.ready .th::after{content:"para cortar";position:absolute;left:0;bottom:0;background:var(--tape);color:#fff;font:700 11px/1 var(--slate);font-stretch:85%;padding:4px 6px;border-top-right-radius:3px}
-.msort{font:inherit;font-size:13px;background:var(--paper);border:1px solid var(--steel);border-radius:3px;padding:4px 6px;margin-left:auto}
-body:not([data-view=disc]) .disc{display:none}
-
-/* ---------- descobrir ---------- */
-.disc{min-height:0;overflow-y:auto;padding:4px 16px 32px 20px}
-.dhead{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:8px 0 12px}
-.dhead h2{margin:0;font:800 26px/1 var(--slate);font-stretch:68%}
-.dhead .when{color:var(--steel-ink);font-size:13px}
-.dhead select{font:inherit;font-size:13px;background:var(--paper);border:1px solid var(--steel);border-radius:3px;padding:5px 6px}
-.dhead .spacer{flex:1}
-.runbox{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.jobline{font-size:13px;color:var(--steel-ink);max-width:52ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.jobline.err{color:var(--red)}
-.dfilters{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:0 0 14px;border-bottom:1px solid rgba(140,150,161,.35);margin-bottom:16px}
-.chip{border:1px solid var(--steel);background:var(--paper);border-radius:99px;padding:4px 11px;font-size:13px;color:var(--steel-ink)}
-.chip[aria-pressed=true]{background:var(--film);border-color:var(--film);color:var(--paper)}
-.dfilters .legend{margin-left:auto;font-size:12px;color:var(--steel-ink)}
-.dfilters select{font:inherit;font-size:13px;background:var(--paper);border:1px solid var(--steel);border-radius:99px;padding:4px 8px;color:var(--steel-ink)}
-.dthemes{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:0 0 12px}
-.dthemes .lbl{font-size:13px;color:var(--steel-ink);margin-right:2px}
-.chip.theme[aria-pressed=true]::before{content:"✓ "}
-.tag.theme{background:#E8EEF8;color:#22406E}
-#themeDlg{width:min(560px,calc(100vw - 32px))}
-#themeDlg label.f{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}
-#themeDlg label.f small{font-weight:400;color:var(--steel-ink)}
-#themeDlg .field{border-color:var(--light)}
-#themeDlg textarea.field{min-height:120px}
-#themeDlg textarea#thP{min-height:150px;font-size:13px}
-#themeDlg form{max-height:72vh;overflow:auto}
-.addurl select,.mcard select.vth{font:inherit;font-size:13px;background:var(--paper);border:1px solid var(--steel);border-radius:3px;padding:6px}
-.mcard select.vth{padding:3px 4px;font-size:12px;max-width:170px}
-#themeDlg .chans{display:flex;flex-wrap:wrap;gap:4px 14px;max-height:140px;overflow:auto;font-size:13px}
-#themeDlg .chans label{display:flex;gap:5px;align-items:center}
-#themeDlg .check{display:flex;gap:6px;align-items:center;font-size:13px;margin-top:6px}
-#themeDlg .titems{max-height:30vh}
-.dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:18px}
-.vcard{background:var(--paper);border-radius:3px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 1px 0 rgba(140,150,161,.5),0 10px 26px -16px rgba(28,32,38,.35)}
-.vcard.dim{opacity:.55}
-.vthumb{position:relative;aspect-ratio:16/9;background:var(--film);display:block}
-.vthumb img{width:100%;height:100%;object-fit:cover;display:block}
-.vthumb .rk{position:absolute;left:0;top:0;background:var(--film);color:var(--paper);font:800 20px/1 var(--slate);font-stretch:66%;padding:5px 8px 5px 7px;border-bottom-right-radius:3px}
-.vthumb .du{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.8);color:#fff;font:700 12px/1 var(--slate);font-stretch:85%;padding:3px 5px;border-radius:2px}
-.vthumb .hot{position:absolute;right:6px;top:6px;background:var(--red);color:#fff;font:700 12px/1 var(--slate);font-stretch:85%;padding:4px 6px;border-radius:2px;transform:rotate(2deg)}
-.vbody{padding:12px 14px 14px;display:flex;flex-direction:column;gap:8px;flex:1}
-.vbody .t{font-weight:700;line-height:1.3;text-decoration:none;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.vbody .t:hover{text-decoration:underline}
-.vbody .ch{font-size:13px;color:var(--steel-ink);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--field);border-radius:3px;padding:8px 10px}
-.stats div{display:flex;flex-direction:column}
-.stats b{font:700 19px/1.05 var(--slate);font-stretch:72%}
-.stats span{font-size:11px;color:var(--steel-ink)}
-.stats .up b{color:var(--red)}
-.tags{display:flex;flex-wrap:wrap;gap:4px}
-.tag{font-size:12px;background:#EAF4EF;color:#1E5039;border-radius:2px;padding:2px 6px}
-.tag.via{background:var(--field);color:var(--steel-ink)}
-.perm3{display:inline-flex;border:1px solid var(--steel);border-radius:3px;overflow:hidden;font-size:12px}
-.perm3 button{border:0;background:none;padding:2px 7px;color:var(--steel-ink)}
-.perm3 button+button{border-left:1px solid var(--light)}
-.perm3 button[aria-pressed=true][data-p=sim]{background:var(--tape);color:#fff}
-.perm3 button[aria-pressed=true][data-p=nao]{background:var(--red);color:#fff}
-.perm3 button[aria-pressed=true][data-p="?"]{background:var(--steel-ink);color:#fff}
-.vstate{font-size:13px;color:var(--steel-ink);min-height:1.4em}
-.vstate.ok{color:var(--tape);font-weight:700}
-.vstate.err{color:var(--red)}
-.vstate .bar2{height:4px;background:var(--light);border-radius:2px;margin-top:4px;overflow:hidden}
-.vstate .bar2 i{display:block;height:100%;background:var(--film);width:30%;animation:slide 1.4s ease-in-out infinite}
-.vstate .bar2 i.real{animation:none;transition:width .6s ease-out}
-.vstate .ph{display:flex;justify-content:space-between;gap:8px;color:var(--film)}
-.vstate .ph b{font:700 15px/1.2 var(--slate);font-stretch:80%}
-.vstate .steps3{display:flex;gap:4px;margin-top:5px;font-size:11px;color:var(--steel)}
-.vstate .steps3 span.on{color:var(--film);font-weight:700}
-.vstate .steps3 span.done{color:var(--tape)}
-@keyframes slide{from{margin-left:-30%}to{margin-left:100%}}
-.vacts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:auto}
-.vacts .linkbtn{margin:0}
-.vacts a.ext{font-size:13px;color:var(--steel-ink)}
-#logDlg{width:min(760px,calc(100vw - 32px))}
-.ckchip{border:1px solid var(--steel);background:var(--paper);border-radius:99px;padding:4px 11px 4px 9px;font-size:12px;color:var(--steel-ink);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
-.ckchip::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--steel)}
-.ckchip.ok{color:#1E5039;border-color:#9CC9B3}.ckchip.ok::before{background:var(--tape)}
-.ckchip.bad{color:#7E1A1E;border-color:#E3A3A6;background:#FBEDEE}.ckchip.bad::before{background:var(--red)}
-#ckDlg{width:min(560px,calc(100vw - 32px))}
-#ckDlg ol{margin:6px 0 10px;padding-left:20px}
-#ckDlg li{margin:4px 0}
-#ckDlg code{background:var(--field);padding:1px 5px;border-radius:2px;font-size:13px}
-#logDlg pre{background:var(--film);color:#DDE3E8;font:12px/1.45 ui-monospace,Consolas,monospace;padding:12px;border-radius:3px;max-height:60vh;overflow:auto;white-space:pre-wrap;margin:0}
-
-/* ---------- colar link / atualização / notificações ---------- */
-.addurl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:12px 0 16px;border-bottom:1px solid rgba(140,150,161,.35);margin-bottom:8px}
-.addurl input[type=url]{flex:1 1 320px;min-width:0;background:var(--paper);border:1px solid var(--steel);border-radius:3px;padding:8px 10px}
-.addurl input[type=url]::placeholder{color:var(--steel-ink)}
-.addurl label{font-size:13px;color:var(--steel-ink);display:flex;gap:5px;align-items:center;white-space:nowrap}
-.addurl label input{accent-color:var(--film)}
-.pend{font-size:12px;color:var(--steel-ink);border:1px dashed var(--steel);border-radius:99px;padding:3px 9px;white-space:nowrap;flex:none}
-.pend.bad{color:var(--red);border-color:var(--red)}
-.banner{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:30;background:var(--film);color:var(--paper);padding:8px 10px 8px 14px;border-radius:3px;display:flex;gap:12px;align-items:center;font-size:14px;box-shadow:0 10px 30px -10px rgba(0,0,0,.5);max-width:calc(100vw - 32px)}
-.banner button{background:var(--paper);color:var(--film);border:0;border-radius:3px;padding:4px 10px;font-weight:700}
-.banner button.x{background:none;color:var(--paper);font-weight:400;padding:4px 6px}
-
-/* ---------- edição na ficha ---------- */
-input.field,textarea.field{width:100%;border:1px solid transparent;display:block;color:var(--film)}
-textarea.field{resize:vertical;font:inherit;font-size:14px;line-height:1.5}
-input.field:hover,textarea.field:hover{border-color:var(--steel)}
-input.field:focus,textarea.field:focus{border-color:var(--film);background:var(--paper);outline:none}
-textarea.field.desc{min-height:160px;max-height:none}
-input.field.tags{font-size:14px;margin-top:6px}
-.editnote{font-size:12px;color:var(--steel-ink)}
-.editnote.ok{color:var(--tape)}
-.editnote.bad{color:var(--red)}
-
-/* ---------- ajustar corte ---------- */
-#trimDlg{width:min(760px,calc(100vw - 32px));max-height:calc(100dvh - 32px)}
-#srcPrev{width:100%;max-height:34vh;aspect-ratio:16/9;background:#000;border-radius:3px;display:block;margin:4px 0 6px}
-.tseg{border-top:1px solid var(--light);padding:10px 0 12px}
-.tseg .hd{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font:650 15px/1.2 var(--slate);font-stretch:85%}
-.tseg .hd span{font:400 13px/1.2 var(--text);color:var(--steel-ink)}
-.tedge{display:grid;grid-template-columns:52px auto minmax(0,1fr) auto;gap:8px;align-items:center;margin-top:8px;font-size:14px}
-.tedge .lb{color:var(--steel-ink);font-size:13px}
-.nudge{display:inline-flex;border:1px solid var(--steel);border-radius:3px;overflow:hidden}
-.nudge button{border:0;background:var(--paper);padding:4px 9px;font-weight:700;color:var(--film)}
-.nudge button+button{border-left:1px solid var(--light)}
-.nudge button:hover:not(:disabled){background:var(--field)}
-.nudge button:disabled{opacity:.35;cursor:default}
-.ctx{background:var(--field);border-radius:3px;padding:6px 9px;line-height:1.35}
-.ctx .out{color:var(--steel-ink);opacity:.75}
-.ctx .in{color:var(--film);font-weight:700}
-.ctx .cut{color:var(--red);font-weight:800;margin:0 4px}
-.tedge.moved .ctx{box-shadow:inset 3px 0 0 var(--red)}
-.listen{background:none;border:1px solid var(--steel);border-radius:3px;padding:4px 9px;font-size:13px;white-space:nowrap}
-.listen:hover{border-color:var(--film)}
-.tsum{margin:10px 0 0;font-size:14px}
-.tsum b{font:700 18px/1 var(--slate);font-stretch:72%}
-.screen .rendering{color:var(--paper);text-align:center;max-width:30ch}
-.rbar{display:block;height:4px;background:#3A414B;margin:12px auto 0;border-radius:2px;overflow:hidden;width:200px}
-.rbar i{display:block;height:100%;background:var(--paper);transition:width .6s ease-out}
-.clipmeta .rerr{color:var(--red)}
-.clipmeta .rerr .linkbtn{margin:0 0 0 6px}
-
-/* ---------- celular ---------- */
-/* ---------- telas médias / baixas: tudo cabe sem rolar ---------- */
-@media (min-width:901px) and (max-width:1280px){
-  .desk{grid-template-columns:160px minmax(0,1fr) minmax(300px,360px)}
-  .stage{padding:4px 14px 14px}
-  .states kbd,.del kbd{display:none}
-  .states button{padding:8px 11px}
-  .statebar{flex-wrap:nowrap;gap:6px}
-  .del{padding:8px 8px}
-}
-@media (min-width:901px) and (max-height:760px){
-  .stage{gap:8px;padding-bottom:10px}
-  .screen{padding:8px}
-  .clipmeta details{display:none}
-  .sheet{padding:16px 18px 22px}
-  .step{padding:12px 0}
-}
-@media (max-width:900px){
-  :root{--bar:auto}
-  .bar{gap:6px 10px;padding:10px 12px 6px}
-  .brand{font-size:19px;order:1}
-  .views{order:2}
-  .srcname{display:none}
-  .tools{order:3;margin-left:auto;gap:2px}
-  .vol,.search{display:none}
-  .counts{order:4;flex:1 1 auto;gap:0}
-  .count{padding:3px 6px;font-size:13px}
-  .count b{font-size:20px}
-  .mix{order:5;padding:3px 6px}
-  .desk{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr)}
-  .strip{grid-row:1;margin:2px 12px 0;overflow-x:auto;overflow-y:hidden;
-    --hole:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='10'%3E%3Crect x='5' width='8' height='10' rx='2' fill='%23E6ECF1'/%3E%3C/svg%3E");
-    background-repeat:repeat-x;background-size:18px 10px;background-position:0 5px,0 calc(100% - 5px)}
-  .reel{flex-direction:row;padding:20px 10px;align-items:stretch;width:max-content}
-  .leader{width:88px;margin:0 6px 0 10px;flex:none;padding:8px}
-  .leader .t{-webkit-line-clamp:3;font-size:12px}
-  .leader:first-child{margin-left:0}
-  .frame{width:52px;margin:0 4px;flex:none}
-  .frame .edge{display:none}
-  .frame .num{font-size:12px}
-  .mark.check{width:22px;height:22px;right:2px;top:2px}
-  .tape{font-size:9px;height:15px}
-  .mark.ring{inset:-9px -7px;width:calc(100% + 14px);height:calc(100% + 18px)}
-  .frame .warn{font-size:16px}
-  .mtabs{grid-row:2;display:flex;margin:10px 12px 0;border:1px solid var(--steel);border-radius:3px;overflow:hidden;background:var(--paper)}
-  .mtabs button{flex:1;border:0;background:none;padding:7px 10px;color:var(--steel-ink);font:650 14px/1.2 var(--slate);font-stretch:85%}
-  .mtabs button+button{border-left:1px solid var(--light)}
-  .mtabs button[aria-selected=true]{background:var(--film);color:var(--paper)}
-  .stage,.sheet{grid-row:3;grid-column:1}
-  body:not([data-mp=ficha]) .sheet,body[data-mp=ficha] .stage{display:none}
-  .stage{padding:10px 12px 12px;gap:8px}
-  .screen{padding:6px}
-  .states button{padding:7px 10px}
-  .statebar{gap:6px}
-  .nav{width:34px;height:34px}
-  .states kbd,.del kbd,.sheet kbd{display:none}  /* celular não tem teclado */
-  .del{padding:7px 8px}
-  .clipmeta{font-size:12px;gap:4px 12px}
-  .clipmeta .dur{font-size:18px}
-  .clipmeta details{display:none}
-  .sheet{margin:10px 12px 12px;padding:16px 16px 22px}
-  .disc{padding:4px 12px 24px}
-  .dgrid{grid-template-columns:1fr}
-  .dfilters .legend{margin-left:0}
-  .pend{display:none}
-  .tedge{grid-template-columns:auto auto 1fr}
-  .tedge .ctx{grid-column:1/-1;grid-row:2}
-}
-@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
-</style></head>
-<body>
+<link rel="stylesheet" href="/ui/css/base.css">
+<link rel="stylesheet" href="/ui/css/desk.css">
+<link rel="stylesheet" href="/ui/css/home.css">
+<link rel="stylesheet" href="/ui/css/editor.css">
+<script type="module" src="/ui/js/main.js"></script>
+</head>
+<body data-view="home">
 <header class="bar">
-  <h1 class="brand"><a href="#" id="homeLink">Mesa de corte</a></h1>
-  <nav class="views" aria-label="Navegação">
-    <button id="backBtn" title="Voltar para a lista de vídeos (Esc)">← Vídeos<span class="dot" id="jobDot" hidden></span></button>
-  </nav>
-  <span class="srcname" id="srcName"></span>
-  <div class="counts" role="group" aria-label="Filtrar por estado">
-    <button class="count" data-f="revisar" aria-pressed="false"><b id="nRev">0</b> a revisar</button>
-    <button class="count" data-f="aprovado" aria-pressed="false" title="Aprovados, prontos para publicar"><b id="nApr">0</b> prontos</button>
-    <button class="count" data-f="publicado" aria-pressed="false"><b id="nPub">0</b> publicados</button>
-    <button class="count warnf" data-f="aviso" aria-pressed="false" id="warnCount" hidden><b id="nWarn">0</b> com aviso</button>
+  <a class="brand" href="#" id="homeLink">Mesa de corte</a>
+  <div class="crumbs deskonly">
+    <button class="btn quiet sm" id="backBtn" title="Voltar para a lista de vídeos (Esc)">← Vídeos</button>
+    <span class="srcname" id="srcName"></span>
   </div>
-  <span class="mix" id="mix" hidden></span>
-  <div class="tools">
+  <div class="filters deskonly" role="group" aria-label="Filtrar cortes por estado">
+    <button data-f="" aria-pressed="true">Todos <b id="nAll">0</b></button>
+    <button data-f="revisar" aria-pressed="false">A revisar <b id="nRev">0</b></button>
+    <button data-f="aprovado" aria-pressed="false" title="Aprovados, prontos para publicar">Prontos <b id="nApr">0</b></button>
+    <button data-f="publicado" aria-pressed="false">Publicados <b id="nPub">0</b></button>
+    <button data-f="aviso" aria-pressed="false" class="warnf" id="warnCount" hidden>Com aviso <b id="nWarn">0</b></button>
+  </div>
+  <span class="mix deskonly" id="mix" hidden></span>
+  <span class="spacer"></span>
   <span class="pend" id="pend" hidden></span>
-  <div class="vol" role="group" aria-label="Volume geral">
-    <button class="tool" id="mute" aria-label="Silenciar (M)" title="Silenciar (M)"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="w1" d="M16 9.5a3.5 3.5 0 0 1 0 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="w2" d="M18.5 7a7 7 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="x" d="M16 9l5 6M21 9l-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+  <div class="vol deskonly" role="group" aria-label="Volume geral">
+    <button class="ibtn" id="mute" aria-label="Silenciar (M)" title="Silenciar (M)"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path class="w1" d="M16 9.5a3.5 3.5 0 0 1 0 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="w2" d="M18.5 7a7 7 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path class="x" d="M16 9l5 6M21 9l-5 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
     <input type="range" id="vol" min="0" max="100" step="1" aria-label="Volume geral">
-    <span class="slate" id="volN"></span>
+    <span id="volN"></span>
   </div>
-  <input class="search" id="q" type="search" placeholder="Buscar cortes (/)" aria-label="Buscar cortes">
+  <input class="search deskonly" id="q" type="search" placeholder="Buscar cortes (/)" aria-label="Buscar cortes">
+  <button class="tool" id="tasksBtn" aria-controls="tasks" aria-expanded="false" title="Tarefas em segundo plano (preparo, cortes, render, capas)">Tarefas <span id="tasksBadge" hidden></span></button>
   <button class="tool" id="trashBtn">Lixeira <b id="nTrash"></b></button>
-  <button class="tool" id="helpBtn" aria-label="Atalhos de teclado (?)">?</button>
-  </div>
+  <button class="ibtn" id="helpBtn" aria-label="Atalhos de teclado (?)" title="Atalhos (?)">?</button>
+  <button class="btn ghost sm deskonly" id="vmenuBtn" aria-haspopup="menu" aria-expanded="false">⋯ Vídeo</button>
 </header>
 
-<div class="desk">
-  <nav class="strip" id="strip" aria-label="Fila de cortes"><div class="reel" id="reel"></div></nav>
-  <div class="mtabs" role="tablist" aria-label="Painel">
-    <button role="tab" data-mp="video" aria-selected="true">Vídeo</button>
-    <button role="tab" data-mp="ficha" aria-selected="false">Ficha de publicação</button>
-  </div>
+<!-- mesa de corte: lista | player | painel -->
+<main class="desk" id="desk">
+  <nav class="clips" id="clips" aria-label="Cortes deste vídeo"></nav>
   <section class="stage" aria-label="Corte atual">
-    <div class="screen" id="screen"><video id="player" controls playsinline preload="metadata" hidden></video><p class="blank" id="blank">Carregando cortes…</p></div>
-    <div class="statebar" id="statebar" hidden>
-      <button class="nav" id="prev" aria-label="Corte anterior (J)" title="Corte anterior (J)">&#8593;</button>
+    <div class="screen"><video id="player" controls playsinline preload="metadata" hidden></video><div class="blank" id="blank">Carregando cortes…</div></div>
+    <div class="review" id="review" hidden>
+      <button class="ibtn" id="prev" aria-label="Corte anterior (J)" title="Corte anterior (J)">↑</button>
       <div class="states" role="group" aria-label="Estado do corte">
         <button data-s="revisar">A revisar</button>
-        <button data-s="aprovado">Aprovado<kbd>A</kbd></button>
+        <button data-s="aprovado" title="Aprovar e ir para o próximo a revisar (A)">Aprovado<kbd>A</kbd></button>
         <button data-s="publicado">Publicado<kbd>P</kbd></button>
       </div>
-      <button class="nav" id="next" aria-label="Próximo corte (K)" title="Próximo corte (K)">&#8595;</button>
-      <button class="del" id="delBtn">Apagar corte<kbd>Del</kbd></button>
+      <button class="ibtn" id="next" aria-label="Próximo corte (K)" title="Próximo corte (K)">↓</button>
+      <span class="sep" aria-hidden="true"></span>
+      <button class="btn ghost" id="trimBtn" title="Mover começo e fim dos trechos, reordenar, corrigir legenda (E)">Ajustar trechos<kbd>E</kbd></button>
+      <button class="btn danger-ghost" id="delBtn">Apagar<kbd>Del</kbd></button>
     </div>
-    <div class="clipmeta" id="clipmeta"></div>
   </section>
-  <aside class="sheet" id="sheet" aria-label="Ficha de publicação"></aside>
-</div>
+  <aside class="panel" aria-label="Corte">
+    <div class="phead" id="phead"></div>
+    <div class="ptabs" role="tablist" aria-label="Painel do corte">
+      <button role="tab" data-tab="pub" aria-selected="true">Publicar</button>
+      <button role="tab" data-tab="edit" aria-selected="false">Editar</button>
+      <button role="tab" data-tab="info" aria-selected="false">Detalhes <span class="dot" id="infoDot" hidden></span></button>
+    </div>
+    <div class="pbody" id="pbody" role="tabpanel"></div>
+  </aside>
+</main>
 
-<section class="disc" id="disc" aria-label="Vídeos">
+<!-- tela inicial -->
+<section class="home" id="home" aria-label="Vídeos">
   <form class="addurl" id="addUrl" autocomplete="off">
     <input type="url" id="urlIn" placeholder="Cole um link do YouTube para preparar (vídeo, youtu.be, live…)" aria-label="Link do YouTube" required>
-    <select id="urlTheme" aria-label="Tema (canal) dos cortes" title="Os cortes seguem o perfil deste tema" hidden></select>
+    <select class="sel" id="urlTheme" aria-label="Tema (canal) dos cortes" title="Os cortes seguem o perfil deste tema" hidden></select>
     <label title="Baixa em 720p: cerca de metade do tamanho e do tempo. Para Shorts 9:16 a perda é pequena."><input type="checkbox" id="q720"> 720p</label>
     <button class="btn ghost" value="prep" title="Só baixa e transcreve">Só preparar</button>
     <button class="btn" value="cut" title="Baixa, transcreve e o Claude escolhe e renderiza os cortes sozinho">Preparar e cortar</button>
   </form>
+  <div class="hstats" id="hStats" role="group" aria-label="Resumo"></div>
   <section class="mine" id="mine" hidden>
     <div class="dhead"><h2>Seus vídeos</h2><span class="when" id="mWhen"></span>
-      <select class="msort" id="mSort" aria-label="Ordenar seus vídeos">
+      <select class="sel msort" id="mSort" aria-label="Ordenar seus vídeos">
         <option value="todo">Pendências primeiro</option><option value="recent">Mais recentes</option><option value="channel">Canal (A–Z)</option>
       </select></div>
     <div class="mgrid" id="mGrid"></div>
   </section>
+  <hr class="dsep">
   <div class="dhead">
     <h2>Vídeos em alta</h2>
     <span class="when" id="dWhen"></span>
-    <select id="dRun" aria-label="Busca anterior" hidden></select>
+    <select class="sel" id="dRun" aria-label="Busca anterior" hidden></select>
     <button class="ckchip" id="dCk" hidden></button>
     <button class="linkbtn" id="dBlocked" hidden></button>
     <span class="spacer"></span>
@@ -527,13 +99,13 @@ input.field.tags{font-size:14px;margin-top:6px}
       <span class="jobline" id="dJob"></span>
       <button class="linkbtn" id="dLog" hidden>ver log</button>
       <button class="linkbtn" id="dCancel" hidden>cancelar</button>
-      <select id="dDays" aria-label="Período"><option value="7">últimos 7 dias</option><option value="14">últimos 14 dias</option><option value="30">últimos 30 dias</option></select>
+      <select class="sel" id="dDays" aria-label="Período"><option value="7">últimos 7 dias</option><option value="14">últimos 14 dias</option><option value="30">últimos 30 dias</option></select>
       <button class="btn" id="dRunBtn">Buscar agora</button>
     </div>
   </div>
   <div class="dthemes" id="dThemes" role="group" aria-label="Temas da busca"></div>
   <div class="dfilters" role="group" aria-label="Filtros">
-    <select id="dTf" aria-label="Mostrar tema" hidden></select>
+    <select class="sel" id="dTf" aria-label="Mostrar tema" hidden></select>
     <button class="chip" data-df="hideCut" aria-pressed="false">Esconder já cortados</button>
     <button class="chip" data-df="onlyOk" aria-pressed="false">Só com permissão</button>
     <button class="chip" data-df="product" aria-pressed="false">Com produto</button>
@@ -542,6 +114,50 @@ input.field.tags{font-size:14px;margin-top:6px}
   </div>
   <div class="dgrid" id="dGrid"></div>
 </section>
+
+<!-- editor de trechos (tela cheia) -->
+<section class="editor" id="editor" role="dialog" aria-modal="true" aria-labelledby="eTitle" hidden>
+  <header class="ebar">
+    <div class="tt"><b id="eTitle">Ajustar corte</b><span id="eSub"></span></div>
+    <div class="esum" id="eSum"></div>
+    <button class="btn ghost" id="eCancel">Cancelar <kbd>Esc</kbd></button>
+    <button class="btn go" id="eSave">Salvar e renderizar</button>
+  </header>
+  <div class="ebody">
+    <div class="eleft">
+      <div class="evid"><video id="srcPrev" preload="metadata" playsinline controls></video><p class="novid" id="eNoVid" hidden>O vídeo original não está mais em work/. Dá para ajustar pelo texto, mas não para ouvir.</p></div>
+      <div class="etrans">
+        <button class="btn" id="ePlayAll" title="Toca os trechos na ordem da edição (Espaço)">▶ Prévia da edição</button>
+        <button class="btn ghost" id="ePlaySel" title="Toca só o trecho selecionado">▶ Trecho selecionado</button>
+        <span class="now" id="eNow">0:00.0</span>
+      </div>
+      <div class="etl" id="eTl" title="Clique para ir a esse ponto do vídeo original"></div>
+      <div class="etext">
+        <div class="hd">Transcrição <small id="eHint">clique numa palavra para ouvir, marcar começo ou fim</small></div>
+        <div class="words" id="eWords"></div>
+      </div>
+    </div>
+    <aside class="eright">
+      <div class="ptabs" role="tablist" aria-label="Editor">
+        <button role="tab" data-et="segs" aria-selected="true">Trechos <span class="muted" id="eSegN"></span></button>
+        <button role="tab" data-et="caps" aria-selected="false">Legenda <span class="muted" id="eCapN"></span></button>
+      </div>
+      <div class="epane" id="eSegs"></div>
+      <div class="epane" id="eCaps" hidden>
+        <p class="meta-sub">Clique numa palavra para corrigir o texto da legenda (Enter confirma, Esc desiste; vazio tira a palavra). <span class="cw doubt">Assim</span> = o Whisper ficou em dúvida.</p>
+        <div id="capWords" class="capw"></div>
+        <label class="capall"><input type="checkbox" id="capAll"> trocar a mesma palavra no vídeo todo (os outros cortes pegam quando forem renderizados de novo)</label>
+      </div>
+      <div class="efoot" id="eFoot"></div>
+    </aside>
+  </div>
+</section>
+
+<!-- gaveta de tarefas -->
+<aside class="drawer" id="tasks" aria-label="Tarefas">
+  <div class="dh"><h2>Tarefas</h2><button class="ibtn" id="tasksX" aria-label="Fechar">✕</button></div>
+  <div class="dl" id="taskList"></div>
+</aside>
 
 <dialog id="ckDlg">
   <h2>Login do YouTube (cookies)</h2>
@@ -595,24 +211,10 @@ input.field.tags{font-size:14px;margin-top:6px}
   <div class="actions"><form method="dialog"><button class="btn">Fechar</button></form></div>
 </dialog>
 
-<dialog id="trimDlg">
-  <h2 id="trimTitle">Ajustar corte</h2>
-  <p class="meta-sub">Mova o começo e o fim de cada trecho palavra por palavra. O vídeo original toca aqui para você ouvir a emenda. Ao salvar, só este corte é renderizado de novo e volta para “a revisar”.</p>
-  <video id="srcPrev" preload="metadata" playsinline controls hidden></video>
-  <div id="trimBody"></div>
-  <p class="tsum" id="trimSum"></p>
-  <div class="actions"><button class="btn ghost" id="trimCancel">Cancelar</button><button class="btn go" id="trimSave">Salvar e renderizar</button></div>
-</dialog>
-
-<div class="banner" id="upd" role="status" hidden><span>A galeria tem uma versão nova da tela.</span><button id="updGo">Recarregar</button><button class="x" id="updX" aria-label="Depois">depois</button></div>
-
-<div class="toast" id="toast" role="status" aria-live="polite"><span id="toastMsg"></span><button id="toastUndo" hidden>Desfazer</button></div>
-<a id="dl" hidden></a>
-
 <dialog id="confirmDlg">
   <form method="dialog">
     <h2 id="cTitle"></h2><p id="cBody"></p><div id="cExtra"></div>
-    <div class="actions"><button class="btn ghost" value="cancel">Cancelar</button><button class="btn danger" value="ok" id="cOk"></button></div>
+    <div class="actions"><button class="btn ghost" value="cancel">Cancelar</button><button class="btn" value="ok" id="cOk"></button></div>
   </form>
 </dialog>
 
@@ -625,1288 +227,29 @@ input.field.tags{font-size:14px;margin-top:6px}
 <dialog id="helpDlg">
   <h2>Atalhos</h2>
   <dl class="keys">
+    <dt class="grp">Mesa de corte</dt>
     <dt><kbd>J</kbd><kbd>K</kbd></dt><dd>Corte anterior / próximo (também <kbd>↑</kbd><kbd>↓</kbd>)</dd>
     <dt><kbd>Espaço</kbd></dt><dd>Tocar / pausar</dd>
-    <dt><kbd>−</kbd><kbd>+</kbd></dt><dd>Baixar / subir o volume geral</dd>
-    <dt><kbd>M</kbd></dt><dd>Silenciar / ativar som</dd>
     <dt><kbd>A</kbd></dt><dd>Aprovar e ir para o próximo a revisar (ou voltar para a revisar)</dd>
-    <dt><kbd>B</kbd></dt><dd>Baixar o mp4</dd>
-    <dt><kbd>T</kbd></dt><dd>Copiar título</dd>
-    <dt><kbd>D</kbd></dt><dd>Copiar descrição com hashtags</dd>
     <dt><kbd>P</kbd></dt><dd>Marcar publicado (ou desmarcar)</dd>
-    <dt><kbd>E</kbd></dt><dd>Ajustar começo/fim dos trechos e renderizar de novo</dd>
+    <dt><kbd>B</kbd> <kbd>T</kbd> <kbd>D</kbd></dt><dd>Baixar mp4 · copiar título · copiar descrição com hashtags</dd>
+    <dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></dt><dd>Abas Publicar · Editar · Detalhes</dd>
+    <dt><kbd>E</kbd></dt><dd>Abrir o editor de trechos</dd>
     <dt><kbd>Delete</kbd></dt><dd>Apagar corte (pede confirmação)</dd>
+    <dt><kbd>−</kbd><kbd>+</kbd> <kbd>M</kbd></dt><dd>Volume geral · silenciar</dd>
     <dt><kbd>/</kbd></dt><dd>Buscar</dd>
     <dt><kbd>Esc</kbd></dt><dd>Voltar para a lista de vídeos</dd>
+    <dt class="grp">Editor de trechos</dt>
+    <dt><kbd>Espaço</kbd></dt><dd>Prévia da edição (todos os trechos em ordem)</dd>
+    <dt><kbd>Esc</kbd></dt><dd>Fechar (pergunta se houver mudança)</dd>
+    <dt class="grp">Qualquer tela</dt>
+    <dt><kbd>G</kbd></dt><dd>Abrir/fechar tarefas</dd>
     <dt><kbd>?</kbd></dt><dd>Mostrar estes atalhos</dd>
   </dl>
   <div class="actions"><form method="dialog"><button class="btn">Fechar</button></form></div>
 </dialog>
 
-<script>
-const $ = s => document.querySelector(s);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-const nn = n => String(n).padStart(2, '0');
-const fmtTs = s => { const d = Math.round((s || 0) * 10) / 10; return `${Math.floor(d / 60)}:${(d % 60).toFixed(1).padStart(4, '0')}`; };
-const fmtDur = s => { s = Math.round(s || 0); return `${Math.floor(s / 60)}:${nn(s % 60)}`; };
-const fmtBytes = b => b >= 1 << 30 ? (b / (1 << 30)).toLocaleString('pt-BR', {maximumFractionDigits: 1}) + ' GB'
-  : (b / (1 << 20)).toLocaleString('pt-BR', {maximumFractionDigits: b < 10 << 20 ? 1 : 0}) + ' MB';
-const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-const TITLE_MAX = 60;
-const STATE_LABEL = {revisar: 'A revisar', aprovado: 'Aprovado', publicado: 'Publicado'};
-
-const S = {data: [], list: [], cur: null, filter: null, q: ''};
-const keyOf = c => `${c.source.id}/${c.id}`;
-const find = k => S.list.find(c => keyOf(c) === k);
-const fullDesc = c => c.description + (c.hashtags.length ? '\n\n' + c.hashtags.join(' ') : '');
-const shopee = q => 'https://shopee.com.br/search?keyword=' + encodeURIComponent(q);
-const ml = q => 'https://lista.mercadolivre.com.br/' + encodeURIComponent(q.trim().replace(/\s+/g, '-'));
-const musicName = m => String(m || '').replace(/_/g, ' ');
-
-// passos feitos nesta máquina (conveniência local; o estado oficial fica no servidor)
-let DONE = new Set();
-try { DONE = new Set(JSON.parse(localStorage.getItem('shorts-done') || '[]')); } catch {}
-function markDone(c, step) {
-  DONE.add(keyOf(c) + ':' + step);
-  try { localStorage.setItem('shorts-done', JSON.stringify([...DONE])); } catch {}
-  renderSheet();
-}
-const isDone = (c, step) => DONE.has(keyOf(c) + ':' + step);
-
-function warnings(c) {
-  const w = [];
-  if (c.title.length > TITLE_MAX) w.push(`Título com ${c.title.length} caracteres (o YouTube corta acima de ${TITLE_MAX})`);
-  if (c.music && !/m[úu]sica:/i.test(c.description)) w.push('Falta o crédito da música na descrição');
-  return w;
-}
-
-async function api(path, body) {
-  const r = await fetch(path, body === undefined ? {} : {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-  let j = null; try { j = await r.json(); } catch {}
-  if (!r.ok) throw new Error(j && j.error || `o servidor respondeu ${r.status}`);
-  return j;
-}
-
-/* ---------- toast ---------- */
-let toastTimer;
-function toast(msg, {undo, error} = {}) {
-  const t = $('#toast'), u = $('#toastUndo');
-  $('#toastMsg').textContent = msg;
-  t.classList.toggle('err', !!error);
-  u.hidden = !undo;
-  u.onclick = undo ? () => { t.classList.remove('on'); undo(); } : null;
-  t.classList.add('on');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('on'), undo ? 6000 : error ? 5000 : 1800);
-}
-const fail = (what, e) => toast(`${what}: ${e.message}`, {error: true});
-
-async function copy(text, msg) {
-  try { await navigator.clipboard.writeText(text); }
-  catch { const a = document.createElement('textarea'); a.value = text; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); }
-  toast(msg);
-}
-
-/* ---------- carga ---------- */
-// capas sendo geradas: atualiza só capas/estado, sem recarregar a tira (os vídeos piscariam)
-let thumbsTimer;
-function watchThumbs() {
-  clearTimeout(thumbsTimer);
-  if (!S.data.some(s => s.thumbs_busy)) return;
-  thumbsTimer = setTimeout(async () => {
-    let data;
-    try { data = await api('/api/shorts'); } catch { return watchThumbs(); }
-    let touched = false;
-    for (const ns of data) {
-      const s = S.data.find(x => x.id === ns.id); if (!s) continue;
-      if (s.thumbs_busy !== ns.thumbs_busy) { s.thumbs_busy = ns.thumbs_busy; touched = true; }
-      for (const nc of ns.clips) {
-        const c = s.clips.find(x => x.id === nc.id);
-        if (c && JSON.stringify(c.thumbs) !== JSON.stringify(nc.thumbs)) { c.thumbs = nc.thumbs; touched = true; }
-      }
-    }
-    if (touched && S.cur) renderSheet();
-    if (S.data.some(s => s.thumbs_busy)) watchThumbs();
-    else if (touched) toast('Capas prontas');
-  }, 2500);
-}
-
-async function load(selectKey) {
-  let data;
-  try { data = await api('/api/shorts'); }
-  catch (e) { $('#blank').textContent = `Não deu para ler os cortes (${e.message}). Confira se o gallery.py está rodando e recarregue.`; return; }
-  S.data = data; S.list = [];
-  for (const s of data) for (const c of s.clips) { c.source = s; S.list.push(c); }
-  const prevKey = S.cur && keyOf(S.cur);
-  renderStrip(); counts(); trashCount();
-  select((selectKey && find(selectKey)) || (prevKey && find(prevKey)) || visible()[0] || null, {draw: false});
-  watchThumbs();
-  if (VIEW === 'disc') renderHome();
-}
-
-function matches(c) {
-  if (S.src && c.source.id !== S.src) return false;
-  if (S.filter === 'aviso' ? !warnings(c).length : S.filter && c.status !== S.filter) return false;
-  if (!S.q) return true;
-  return (c.title + ' ' + c.description + ' ' + c.hashtags.join(' ') + ' ' + c.source.title).toLowerCase().includes(S.q);
-}
-const visible = () => S.list.filter(matches);
-
-/* ---------- tira de filme ---------- */
-const RING = '<svg class="mark ring" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M58 2 C84 3 98 20 97 50 C96 82 80 98 49 97 C19 96 3 80 3 49 C3 21 20 4 47 4 C55 4 62 6 66 8"/></svg>';
-const CHECK_D = 'M6 21 C10 24 13 28 16 34 C21 22 28 12 36 5';
-const CHECK = `<svg class="mark check" viewBox="0 0 40 40" aria-hidden="true"><path class="halo" vector-effect="non-scaling-stroke" d="${CHECK_D}"/><path vector-effect="non-scaling-stroke" d="${CHECK_D}"/></svg>`;
-const CROSS = '<svg class="mark cross" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M8 6 C35 35 62 64 94 95 M92 5 C64 36 36 66 6 96"/></svg>';
-
-function renderStrip() {
-  const reel = $('#reel'); reel.innerHTML = '';
-  if (!S.data.length) { reel.innerHTML = '<p class="none">Nenhum vídeo ainda.</p>'; return; }
-  for (const s of S.data) {
-    const l = document.createElement('button');
-    l.className = 'leader'; l.dataset.src = s.id;
-    l.innerHTML = `<span class="t">${esc(s.title)}</span><span class="c">${s.clips.length ? `${s.clips.length} ${s.clips.length > 1 ? 'cortes' : 'corte'}` : 'sem cortes'}</span>`;
-    l.title = s.title;
-    l.onclick = () => s.clips.length ? select(s.clips.find(matches) || s.clips[0]) : openSourceDelete(s);
-    reel.appendChild(l);
-    for (const c of s.clips) {
-      const f = document.createElement('button');
-      f.className = 'frame'; f.dataset.key = keyOf(c);
-      f.setAttribute('aria-label', `Corte ${nn(c.id)}: ${c.title}`);
-      f.innerHTML = `<span class="pic"><video muted preload="metadata" src="${c.url}#t=1"></video></span>
-        <span class="edge">${esc(s.id.toUpperCase())}  ${nn(c.id)}</span><span class="num">${nn(c.id)}</span>
-        <span class="warn" aria-hidden="true">!</span>${CHECK}<span class="tape">publicado</span>${CROSS}${RING}`;
-      f.onclick = () => select(c);
-      f.querySelector('video').addEventListener('loadeddata', e => measureCorner(e.target), {once: true});
-      reel.appendChild(f);
-      paintFrame(c);
-    }
-  }
-  const none = document.createElement('p'); none.className = 'none'; none.id = 'noneMsg'; none.hidden = true;
-  none.textContent = 'Nenhum corte com esse filtro.';
-  reel.appendChild(none);
-  applyFilter();
-}
-
-function endAnim(e) {
-  const f = e.target.closest('.frame'); if (!f) return;
-  const cls = e.target.closest('.ring') ? 'drawn' : e.target.closest('.check') ? 'ticked' : e.target.closest('.tape') ? 'taped' : null;
-  if (cls) f.classList.remove(cls);
-}
-$('#reel').addEventListener('animationend', endAnim);
-$('#reel').addEventListener('animationcancel', endAnim);
-// V vermelho sobre fundo parecido some: mede o canto do quadro e liga um contorno quando falta contraste
-const lum = (r, g, b) => { const l = v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; return .2126 * l(r) + .7152 * l(g) + .0722 * l(b); };
-const RED_L = lum(0xC4, 0x2A, 0x2F);
-function measureCorner(v) {
-  const f = v.closest('.frame'); if (!f || !v.videoWidth) return;
-  try {
-    const cv = document.createElement('canvas'); cv.width = cv.height = 8;
-    const w = v.videoWidth, h = v.videoHeight, sz = Math.round(w * .3);
-    const x = cv.getContext('2d', {willReadFrequently: true});
-    x.drawImage(v, w - sz, 0, sz, sz, 0, 0, 8, 8);
-    const d = x.getImageData(0, 0, 8, 8).data; let r = 0, g = 0, b = 0;
-    for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
-    const L = lum(r / 64, g / 64, b / 64), ratio = (Math.max(L, RED_L) + .05) / (Math.min(L, RED_L) + .05);
-    f.classList.toggle('lowc', ratio < 2.5); f.classList.toggle('bright', L > RED_L);
-  } catch {}
-}
-
-const frameOf = c => c && document.querySelector(`.frame[data-key="${CSS.escape(keyOf(c))}"]`);
-const ANIM = ['drawn', 'ticked', 'taped'];  // classes de animação: ficam até a animação acabar
-const KEEP = [...ANIM, 'lowc', 'bright'];
-function paintFrame(c, extra = '') {
-  const f = frameOf(c); if (!f) return;
-  const w = warnings(c);
-  const keep = KEEP.filter(k => f.classList.contains(k) && (k !== 'drawn' || S.cur === c)).map(k => ' ' + k).join('');
-  f.className = `frame st-${c.status}${w.length ? ' has-warn' : ''}${S.cur === c ? ' is-current' : ''}${keep}${extra}`;
-  f.title = `${nn(c.id)}. ${c.title}\n${STATE_LABEL[c.status]}${w.length ? '\n! ' + w.join('\n! ') : ''}`;
-}
-
-function applyFilter() {
-  let any = false;
-  for (const s of S.data) {
-    let n = 0;
-    for (const c of s.clips) { const v = matches(c); const f = frameOf(c); if (f) f.hidden = !v; n += v; }
-    const l = document.querySelector(`.leader[data-src="${CSS.escape(s.id)}"]`);
-    if (l) l.hidden = S.src && s.id !== S.src ? true : (S.filter || S.q) ? !n : false;
-    any = any || n > 0;
-  }
-  const none = $('#noneMsg'); if (none) none.hidden = any || !S.list.length;
-}
-
-function counts() {
-  const mine = S.list.filter(c => !S.src || c.source.id === S.src);
-  const by = st => mine.filter(c => c.status === st).length;
-  $('#nRev').textContent = by('revisar'); $('#nApr').textContent = by('aprovado'); $('#nPub').textContent = by('publicado');
-  const nw = S.list.filter(c => warnings(c).length).length;
-  $('#nWarn').textContent = nw;
-  if (!nw && S.filter === 'aviso') {  // avisos resolvidos: não deixa o filtro preso em zero
-    S.filter = null; applyFilter();
-    if (!S.cur) setTimeout(() => select(visible()[0] || null, {draw: false}));
-  }
-  $('#warnCount').hidden = !nw;
-  const go = S.list.filter(c => c.status !== 'revisar'), np = go.filter(c => c.kind === 'produto').length;
-  const mix = $('#mix'); mix.hidden = !go.length;
-  if (go.length) {
-    const pct = Math.round(np / go.length * 100);
-    mix.innerHTML = `<b>${pct}%</b> produto`;
-    mix.classList.toggle('off', pct < 20 || pct > 40);
-    mix.title = `${np} de ${go.length} cortes aprovados/publicados são de produto. Meta do canal: ~30% produto, 70% conteúdo.`;
-  }
-  document.querySelectorAll('.count').forEach(b => b.setAttribute('aria-pressed', String(S.filter === b.dataset.f)));
-}
-async function trashCount() {
-  try { const t = await api('/api/trash'); $('#nTrash').textContent = t.items.length || ''; } catch {}
-}
-
-/* ---------- seleção ---------- */
-function select(c, {draw = true} = {}) {
-  const old = S.cur; S.cur = c;
-  if (old && old !== c) paintFrame(old);
-  if (c) {
-    paintFrame(c, draw && old !== c ? ' drawn' : '');
-    const f = frameOf(c);
-    if (f && !f.hidden) f.scrollIntoView({block: 'nearest', inline: 'center', behavior: reduced.matches ? 'auto' : 'smooth'});
-  }
-  renderStage(); renderSheet();
-}
-
-function move(d) {
-  const v = visible(); if (!v.length) return;
-  let i = v.indexOf(S.cur);
-  i = i < 0 ? 0 : Math.max(0, Math.min(v.length - 1, i + d));
-  if (v[i] !== S.cur) select(v[i]);
-}
-
-/* ---------- palco ---------- */
-const player = $('#player');
-
-// volume geral: salvo neste navegador e aplicado a todo corte
-const VOL = {v: 0.8, m: false};
-try { Object.assign(VOL, JSON.parse(localStorage.getItem('shorts-volume') || '{}')); } catch {}
-let volSync = false;
-function applyVol(save = true) {
-  VOL.v = Math.max(0, Math.min(1, +VOL.v || 0));
-  volSync = true; player.volume = VOL.v; player.muted = VOL.m; volSync = false;
-  const pct = Math.round(VOL.v * 100);
-  $('#vol').value = pct; $('#volN').textContent = VOL.m ? '0' : pct;
-  const box = $('.vol'); box.classList.toggle('muted', VOL.m || pct === 0); box.classList.toggle('low', pct < 50);
-  $('#mute').setAttribute('aria-label', VOL.m ? 'Ativar som (M)' : 'Silenciar (M)');
-  if (save) try { localStorage.setItem('shorts-volume', JSON.stringify(VOL)); } catch {}
-}
-$('#vol').addEventListener('input', e => { VOL.v = e.target.value / 100; VOL.m = VOL.v === 0; applyVol(); });
-$('#mute').onclick = () => { VOL.m = !VOL.m; if (!VOL.m && VOL.v === 0) VOL.v = 0.5; applyVol(); };
-player.addEventListener('volumechange', () => {  // mexeu no controle nativo do player: vira o novo padrão
-  if (volSync) return;
-  VOL.v = player.volume; VOL.m = player.muted; applyVol();
-});
-applyVol(false);
-
-function stopPlayer() { player.pause(); player.removeAttribute('src'); player.load(); delete player.dataset.key; }
-
-function renderStage() {
-  const c = S.cur, blank = $('#blank');
-  $('#statebar').hidden = !c;
-  if (!c) {
-    stopPlayer(); player.hidden = true; blank.hidden = false;
-    blank.textContent = S.list.length ? 'Nenhum corte com esse filtro. Limpe a busca ou o filtro de estado.'
-      : 'Nenhum corte ainda. Na lista de vídeos, cole um link e clique em Preparar e cortar.';
-    $('#clipmeta').innerHTML = ''; return;
-  }
-  const r = c.render, busy = active(r);
-  if (busy) {  // renderizando de novo: o arquivo vai ser trocado, não dá para tocar
-    if (player.dataset.key) stopPlayer();
-    player.hidden = true; blank.hidden = false;
-    const pr = r.progress || {};
-    blank.innerHTML = `<span class="rendering">${r.status === 'queued' ? 'Na fila para renderizar (espera a GPU)…'
-      : `Renderizando de novo: ${esc(pr.label || 'começando')}${pr.pct != null ? ` ${pr.pct}%` : '…'}`}<span class="rbar"><i style="width:${pr.overall || 2}%"></i></span></span>`;
-  } else {
-    blank.hidden = true; player.hidden = false;
-    if (player.dataset.key !== c.url) { player.src = c.url; player.dataset.key = c.url; applyVol(false); }
-  }
-  document.querySelectorAll('.states button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.s === c.status)));
-  $('#clipmeta').innerHTML = `<span class="dur">${fmtDur(c.duration)}</span>
-    ${c.score != null ? `<span>score ${esc(c.score)}</span>` : ''}
-    <button class="kindbtn" id="kindBtn" aria-pressed="${c.kind === 'produto'}" title="Clique para alternar entre conteúdo e produto">${c.kind === 'produto' ? 'corte de produto' : 'corte de conteúdo'}</button>
-    ${c.segments && c.segments.length ? `<button class="kindbtn" id="trimBtn"${busy ? ' disabled' : ''} title="Mover começo e fim dos trechos e renderizar só este corte (E)">Ajustar trechos</button>` : ''}
-    ${c.music ? `<span>trilha ${esc(musicName(c.music))}</span>` : '<span>sem trilha</span>'}
-    ${r && r.status === 'error' ? `<span class="rerr">A nova renderização falhou.<button class="linkbtn" id="rLog">ver log</button><button class="linkbtn" id="rRetry">tentar de novo</button></span>` : ''}
-    ${c.why ? `<details><summary>Por que esse corte</summary><p>${esc(c.why)}</p></details>` : ''}`;
-}
-
-$('#clipmeta').addEventListener('click', e => {
-  const c = S.cur; if (!c) return;
-  if (e.target.closest('#kindBtn')) toggleKind(c);
-  else if (e.target.closest('#trimBtn')) openTrim(c);
-  else if (e.target.closest('#rLog')) openLog(c.render.key, `Renderização do corte ${nn(c.id)}`);
-  else if (e.target.closest('#rRetry')) startRender(c, () => api('/api/rerender', {source: c.source.id, clip: c.id}));
-});
-async function toggleKind(c) {
-  const before = c.kind, k = before === 'produto' ? 'conteudo' : 'produto';
-  c.kind = k; renderStage(); renderSheet(); counts();
-  try { await api('/api/kind', {source: c.source.id, clip: c.id, kind: k}); toast(k === 'produto' ? 'Marcado como corte de produto' : 'Marcado como corte de conteúdo'); }
-  catch (e) { c.kind = before; renderStage(); renderSheet(); counts(); fail('Não deu para salvar o tipo', e); }
-}
-
-/* ---------- ajustar trechos (começo/fim palavra a palavra) ---------- */
-const T = {c: null, words: [], segs: [], stopAt: null};
-const mid = w => (w.s + w.e) / 2;
-async function openTrim(c) {
-  if (active(c.render)) return;
-  let d;
-  try { d = await api(`/api/trim?source=${encodeURIComponent(c.source.id)}&clip=${c.id}`); }
-  catch (e) { return fail('Não deu para abrir o ajuste', e); }
-  const W = d.words;
-  T.c = c; T.words = W;
-  T.segs = d.segments.map(([a, b]) => {
-    let si = W.findIndex(w => mid(w) >= a), ei = W.findLastIndex(w => mid(w) <= b);
-    if (si < 0) si = 0; if (ei < si) ei = si;
-    return {a0: a, b0: b, si, ei, si0: si, ei0: ei};
-  });
-  T.n0 = T.segs.length;
-  $('#trimTitle').textContent = `Ajustar corte ${nn(c.id)}`;
-  const v = $('#srcPrev');
-  v.hidden = !d.source_url;
-  if (d.source_url && v.dataset.src !== d.source_url) { v.src = d.source_url; v.dataset.src = d.source_url; }
-  v.volume = VOL.v; v.muted = VOL.m;
-  renderTrim();
-  $('#trimDlg').showModal();
-}
-const segA = g => g.si === g.si0 ? g.a0 : T.words[g.si].s;
-const segB = g => g.ei === g.ei0 ? g.b0 : T.words[g.ei].e;
-const wtxt = ws => ws.map(w => esc(w.w)).join(' ');
-function renderTrim() {
-  const W = T.words, c = T.c;
-  $('#trimBody').innerHTML = T.segs.map((g, k) => {
-    const a = segA(g), b = segB(g);
-    const sb = W.slice(Math.max(0, g.si - 6), g.si), sa = W.slice(g.si, Math.min(g.ei + 1, g.si + 6));
-    const eb = W.slice(Math.max(g.si, g.ei - 5), g.ei + 1), ea = W.slice(g.ei + 1, g.ei + 7);
-    return `<div class="tseg" data-k="${k}">
-      <div class="hd">Trecho ${k + 1}<span>${fmtTs(a)} – ${fmtTs(b)} · ${(b - a).toFixed(1)} s${T.segs.length > 1 ? ' · <button class="linkbtn" data-t="del" style="margin:0">tirar este trecho</button>' : ''}</span></div>
-      <div class="tedge${g.si !== g.si0 ? ' moved' : ''}"><span class="lb">Começo</span>
-        <span class="nudge"><button data-t="s-" ${g.si <= 0 ? 'disabled' : ''} title="Começar uma palavra antes">◀</button><button data-t="s+" ${g.si >= g.ei ? 'disabled' : ''} title="Começar uma palavra depois">▶</button></span>
-        <span class="ctx"><span class="out">${sb.length ? '…' + wtxt(sb) : ''}</span><span class="cut">|</span><span class="in">${wtxt(sa)}…</span></span>
-        <button class="listen" data-t="ls" title="Ouvir os primeiros segundos deste trecho">▶ ouvir</button></div>
-      <div class="tedge${g.ei !== g.ei0 ? ' moved' : ''}"><span class="lb">Fim</span>
-        <span class="nudge"><button data-t="e-" ${g.ei <= g.si ? 'disabled' : ''} title="Terminar uma palavra antes">◀</button><button data-t="e+" ${g.ei >= W.length - 1 ? 'disabled' : ''} title="Terminar uma palavra depois">▶</button></span>
-        <span class="ctx"><span class="in">…${wtxt(eb)}</span><span class="cut">|</span><span class="out">${wtxt(ea)}${ea.length ? '…' : ''}</span></span>
-        <button class="listen" data-t="le" title="Ouvir os últimos segundos até o corte">▶ ouvir</button></div>
-    </div>`;
-  }).join('');
-  const tot = T.segs.reduce((n, g) => n + segB(g) - segA(g), 0), est = tot * 0.92;
-  $('#trimSum').innerHTML = `Agora: <b>≈ ${fmtDur(est)}</b> depois de tirar os silêncios (antes ${fmtDur(c.duration)}).`
-    + (est < 45 ? ' <span class="note bad">Curto: o canal prefere 60–90 s.</span>' : est > 125 ? ' <span class="note bad">Longo: acima de 2 min cansa.</span>' : '');
-}
-function listen(t0, t1) {
-  const v = $('#srcPrev'); if (v.hidden) return toast('O vídeo original não está mais em work/ (só dá para ajustar às cegas)');
-  T.stopAt = t1; v.currentTime = Math.max(0, t0); v.play().catch(() => {});
-}
-function trimTick() {
-  const v = $('#srcPrev');
-  if (T.stopAt != null && v.currentTime >= T.stopAt) { v.pause(); T.stopAt = null; }
-  if (!v.paused) requestAnimationFrame(trimTick);
-}
-$('#srcPrev').addEventListener('play', () => requestAnimationFrame(trimTick));
-$('#trimBody').addEventListener('click', e => {
-  const b = e.target.closest('[data-t]'); if (!b) return;
-  const g = T.segs[+b.closest('.tseg').dataset.k], t = b.dataset.t, last = T.words.length - 1;
-  if (t === 's-') g.si = Math.max(0, g.si - 1);
-  else if (t === 's+') g.si = Math.min(g.ei, g.si + 1);
-  else if (t === 'e-') g.ei = Math.max(g.si, g.ei - 1);
-  else if (t === 'e+') g.ei = Math.min(last, g.ei + 1);
-  else if (t === 'del') T.segs.splice(T.segs.indexOf(g), 1);
-  else if (t === 'ls') { const a = segA(g); return listen(a, Math.min(segB(g), a + 3.5)); }
-  else if (t === 'le') { const z = segB(g); return listen(Math.max(segA(g), z - 3.5), z); }
-  if (t.length === 2) listen(...(t[0] === 's' ? [segA(g), Math.min(segB(g), segA(g) + 2.5)] : [Math.max(segA(g), segB(g) - 2.5), segB(g)]));
-  renderTrim();
-});
-$('#trimDlg').addEventListener('close', () => { $('#srcPrev').pause(); T.stopAt = null; });
-$('#trimCancel').onclick = () => $('#trimDlg').close();
-$('#trimSave').onclick = () => {
-  const c = T.c;
-  const same = T.segs.length === T.n0 && T.segs.every(g => g.si === g.si0 && g.ei === g.ei0);
-  if (same) { $('#trimDlg').close(); return toast('Nada mudou'); }
-  const segs = T.segs.map(g => [segA(g), segB(g)]);
-  $('#trimDlg').close();
-  startRender(c, () => api('/api/trim', {source: c.source.id, clip: c.id, segments: segs}), () => { c.segments = segs; c.status = 'revisar'; });
-};
-async function startRender(c, call, after) {
-  askNotify();
-  releaseVideos(x => x === c);  // Windows: o arquivo vai ser sobrescrito
-  try {
-    const r = await call();
-    c.render = r.job; if (after) after();
-    paintFrame(c); counts(); applyFilter(); renderStage(); renderSheet();
-    toast('Renderizando o corte de novo. Aviso quando acabar.');
-    kickPoll();
-  } catch (e) { renderStage(); fail('Não deu para renderizar', e); }
-}
-
-/* ---------- ficha ---------- */
-function permNote(s) {
-  const p = String(s.permission || '?').toLowerCase();
-  if (p === 'sim' || p === 'ok' || p === 'yes') return `<p class="perm ok">Permissão de ${esc(s.channel || 'canal')} confirmada.</p>`;
-  if (p === 'nao' || p === 'não' || p === 'no') return `<p class="perm">${esc(s.channel || 'O canal')} não autoriza cortes. Não publique.</p>`;
-  return `<p class="perm">Permissão de ${esc(s.channel || 'canal')} não confirmada. Confirme antes de publicar (discover.json).</p>`;
-}
-
-function capas(c) {
-  const th = c.thumbs || [];
-  if (!th.length) return c.source.thumbs_busy
-    ? '<div class="vstate">Escolhendo os melhores quadros… (uns 30 s por corte)<div class="bar2"><i></i></div></div>'
-    : '<p class="meta-sub">Sem capas ainda.</p><div class="btns"><button class="btn" data-a="genthumbs">Gerar capas</button></div>';
-  return `<div class="capas">${th.map((t, i) => `<div class="capa">
-      <button class="pic" data-a="capaseek" data-i="${i}" aria-label="Ver o quadro em ${fmtDur(t.t)} no player"><img src="${t.url}" alt="" loading="lazy"></button>
-      <span class="ts">${fmtTs(t.t)}<small>${esc(t.why || 'no corte')}</small></span>
-      <span class="row"><button class="linkbtn" data-a="capats" data-i="${i}" title="Copiar o tempo">Copiar</button><a href="${t.url}" download="${esc(c.file.replace(/\.mp4$/i, ''))}_capa${i + 1}.jpg" data-a="capadl">Baixar</a></span>
-    </div>`).join('')}</div>
-    <p class="note">O YouTube não aceita imagem própria em Shorts: no app, em <b>Capa</b>, arraste até esse tempo. O jpg serve para Reels/TikTok.</p>
-    ${c.source.thumbs_busy ? '<p class="note">Gerando capas…</p>' : '<button class="linkbtn" data-a="redothumbs">Refazer capas deste corte</button>'}`;
-}
-
-function renderSheet() {
-  const sh = $('#sheet'), c = S.cur;
-  // digitando num campo da ficha: não recria o HTML (perderia o cursor); redesenha ao sair do campo
-  const ae = document.activeElement;
-  if (ae && sh.contains(ae) && ae.dataset.e && S.sheetFor === c) { S.sheetDirty = true; return; }
-  S.sheetFor = c; S.sheetDirty = false;
-  if (!c) { sh.innerHTML = '<p class="empty-note">A ficha de publicação aparece aqui quando você escolhe um corte na tira.</p>'; return; }
-  const s = c.source, len = c.title.length;
-  const credit = c.music ? /m[úu]sica:/i.test(c.description) : null;
-  const prods = c.products || [];
-  const step = (id, n, title, body, done) => `<li class="step${done ? ' done' : ''}" data-step="${id}"><span class="n slate" aria-hidden="true">${n}</span><div><h3>${title}${done ? '<span class="sr"> (feito)</span>' : ''}</h3>${body}</div></li>`;
-  sh.innerHTML = `
-    <div class="src">
-      <a class="t" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>
-      <div class="ch">${esc(s.channel)}${s.channel ? ', ' : ''}corte ${nn(c.id)} de ${s.clips.length}</div>
-      ${permNote(s)}
-      ${c.status === 'revisar' ? '<p class="hint">Assista o corte e aprove antes de publicar (A). Se não servir, apague (Delete).</p>' : ''}
-      <button class="linkbtn" data-a="delsrc">Excluir este vídeo (cortes, download e legendas)…</button>
-    </div>
-    <ol class="steps">
-      ${step('dl', 1, 'Baixar o vídeo', `<div class="btns"><button class="btn" data-a="dl">Baixar mp4<kbd>B</kbd></button></div><p class="note">${esc(c.file)}, ${fmtBytes(c.bytes)}</p>`, isDone(c, 'dl'))}
-      ${step('title', 2, 'Colar o título', `<input class="field title" data-e="title" value="${esc(c.title)}" aria-label="Título (editável)" maxlength="200">
-        <div class="under"><span><span class="chars${len > TITLE_MAX ? ' over' : ''}" id="tChars">${len}/${TITLE_MAX}</span> <span class="editnote" data-n="title"></span></span><button class="btn" data-a="title">Copiar título<kbd>T</kbd></button></div>
-        <p class="note bad" id="tLong"${len > TITLE_MAX ? '' : ' hidden'}>O YouTube corta o título depois de ${TITLE_MAX} caracteres. Encurte aqui mesmo: salva sozinho.</p>`, isDone(c, 'title'))}
-      ${step('desc', 3, 'Colar a descrição', `<textarea class="field desc" data-e="description" aria-label="Descrição (editável)">${esc(c.description)}</textarea>
-        <input class="field tags" data-e="hashtags" value="${esc(c.hashtags.join(' '))}" aria-label="Hashtags (editáveis, separadas por espaço)" placeholder="#shorts #tema">
-        <div class="under"><span class="editnote" data-n="description">Clique no texto para editar; salva sozinho.</span><span class="btns"><button class="btn ghost" data-a="tags">Copiar só hashtags</button><button class="btn" data-a="desc">Copiar descrição<kbd>D</kbd></button></span></div>
-        ${credit === false ? `<p class="note bad">Falta o crédito da música “${esc(musicName(c.music))}”. A licença CC BY exige: cole na descrição acima.</p>`
-          : credit ? '<p class="note good">Crédito da música incluído.</p>' : ''}`, isDone(c, 'desc'))}
-      ${step('capa', 4, 'Escolher a capa', capas(c), isDone(c, 'capa'))}
-      ${step('prod', 5, 'Marcar produtos', prods.length ? prods.map((p, i) => `<div class="prod"><b>${esc(p.name)}</b>${p.why ? `<div class="w">${esc(p.why)}</div>` : ''}
-          <a href="${shopee(p.search || p.name)}" target="_blank" rel="noopener" data-a="prodlink">Shopee</a><a href="${ml(p.search || p.name)}" target="_blank" rel="noopener" data-a="prodlink">Mercado Livre</a><button class="linkbtn" data-a="term" data-i="${i}">Copiar termo</button></div>`).join('')
-        : c.kind === 'produto' ? `<p class="note bad">Corte de produto sem produto listado. Adicione em work/${esc(s.id)}/clips.json (products).</p>`
-        : '<p class="meta-sub">Corte de conteúdo, sem produtos para marcar.</p>', (!prods.length && c.kind !== 'produto') || isDone(c, 'prod'))}
-      ${step('pub', 6, 'Marcar publicado', c.status === 'publicado'
-        ? '<span class="pubdone">Publicado.</span><button class="btn ghost" data-a="unpub">Voltar para aprovado</button>'
-        : '<button class="btn go" data-a="pub">Marcar publicado<kbd>P</kbd></button>', c.status === 'publicado')}
-    </ol>`;
-}
-
-$('#sheet').addEventListener('click', e => {
-  const b = e.target.closest('[data-a]'); const c = S.cur; if (!b || !c) return;
-  const a = b.dataset.a;
-  if (a === 'dl') download(c);
-  else if (a === 'title') copyTitle(c);
-  else if (a === 'desc') copyDesc(c);
-  else if (a === 'tags') copy(live(c, 'hashtags').join(' '), 'Hashtags copiadas');
-  else if (a === 'term') { copy(c.products[+b.dataset.i].search || c.products[+b.dataset.i].name, 'Termo copiado'); markDone(c, 'prod'); }
-  else if (a === 'prodlink') markDone(c, 'prod');
-  else if (a === 'capaseek') { const t = c.thumbs[+b.dataset.i].t; player.currentTime = t; player.pause(); markDone(c, 'capa'); }
-  else if (a === 'capats') { copy(fmtTs(c.thumbs[+b.dataset.i].t), 'Tempo da capa copiado'); markDone(c, 'capa'); }
-  else if (a === 'capadl') markDone(c, 'capa');
-  else if (a === 'genthumbs' || a === 'redothumbs') {
-    api('/api/thumbs', {source: c.source.id, clip: a === 'redothumbs' ? c.id : null})
-      .then(() => { c.source.thumbs_busy = true; if (a === 'redothumbs') c.thumbs = []; renderSheet(); toast('Gerando capas'); watchThumbs(); })
-      .catch(e => fail('Não deu para gerar as capas', e));
-  }
-  else if (a === 'pub') setStatus(c, 'publicado');
-  else if (a === 'unpub') setStatus(c, 'aprovado');
-  else if (a === 'delsrc') openSourceDelete(c.source);
-});
-
-/* ---------- editar título / descrição / hashtags (grava no clips.json) ---------- */
-const editTimers = {};
-function fieldVal(el) {
-  const f = el.dataset.e;
-  return f === 'hashtags' ? el.value.split(/[\s,]+/).filter(t => t.replace(/#/g, '')).map(t => '#' + t.replace(/^#+/, '')) : el.value;
-}
-function editNote(f, text, cls = '') {
-  const n = $(`#sheet [data-n="${f === 'hashtags' ? 'description' : f}"]`);
-  if (n) { n.textContent = text; n.className = 'editnote ' + cls; }
-}
-async function saveField(c, el) {
-  const f = el.dataset.e, val = fieldVal(el);
-  const before = f === 'hashtags' ? c.hashtags.join(' ') : c[f];
-  if ((f === 'hashtags' ? val.join(' ') : val) === before && !el.dataset.unsaved) return;
-  if (f === 'title' && !val.trim()) { editNote(f, 'O título não pode ficar vazio', 'bad'); return; }
-  editNote(f, 'salvando…');
-  try {
-    const r = await api('/api/meta', {source: c.source.id, clip: c.id, [f]: val});
-    c.title = r.title; c.description = r.description; c.hashtags = r.hashtags; delete el.dataset.unsaved;
-    editNote(f, 'salvo', 'ok'); paintFrame(c); counts();
-  } catch (e) { editNote(f, 'não salvou: ' + e.message, 'bad'); }
-}
-$('#sheet').addEventListener('input', e => {
-  const el = e.target.closest('[data-e]'), c = S.cur; if (!el || !c) return;
-  el.dataset.unsaved = 1;
-  if (el.dataset.e === 'title') {
-    const n = el.value.length, ch = $('#tChars');
-    if (ch) { ch.textContent = `${n}/${TITLE_MAX}`; ch.classList.toggle('over', n > TITLE_MAX); }
-    const tl = $('#tLong'); if (tl) tl.hidden = n <= TITLE_MAX;
-  }
-  editNote(el.dataset.e, 'editando…');
-  clearTimeout(editTimers[el.dataset.e]);
-  editTimers[el.dataset.e] = setTimeout(() => saveField(c, el), 900);
-});
-$('#sheet').addEventListener('focusout', e => {
-  const el = e.target.closest('[data-e]'), c = S.cur; if (!el || !c) return;
-  clearTimeout(editTimers[el.dataset.e]);
-  saveField(c, el).then(() => { if (S.sheetDirty && !$('#sheet').contains(document.activeElement)) renderSheet(); });
-});
-$('#sheet').addEventListener('keydown', e => {
-  const el = e.target.closest('input[data-e]');
-  if (el && e.key === 'Enter') { e.preventDefault(); el.blur(); }
-});
-
-function download(c) {
-  const a = $('#dl'); a.href = c.url; a.download = c.file; a.click();
-  toast('Download iniciado'); markDone(c, 'dl');
-}
-// copia o que está no campo (pode ter edição ainda não salva)
-const live = (c, f) => { const el = S.sheetFor === c && $(`#sheet [data-e="${f}"]`); return el ? fieldVal(el) : c[f]; };
-function copyTitle(c) { copy(live(c, 'title'), 'Título copiado'); markDone(c, 'title'); }
-function copyDesc(c) {
-  const d = live(c, 'description'), h = live(c, 'hashtags');
-  copy(d + (h.length ? '\n\n' + h.join(' ') : ''), 'Descrição copiada'); markDone(c, 'desc');
-}
-
-/* ---------- estado ---------- */
-async function setStatus(c, st) {
-  if (c.status === st) return;
-  const before = c.status; c.status = st;
-  paintFrame(c, st === 'publicado' ? ' taped' : st === 'aprovado' ? ' ticked' : ''); counts(); renderStage(); renderSheet(); applyFilter();
-  try {
-    await api('/api/status', {source: c.source.id, clip: c.id, status: st});
-    toast({revisar: 'Voltou para a revisar', aprovado: before === 'publicado' ? 'Voltou para aprovado' : 'Corte aprovado', publicado: 'Marcado como publicado'}[st]);
-  } catch (e) {
-    c.status = before; paintFrame(c); counts(); renderStage(); renderSheet(); applyFilter();
-    fail('Não deu para salvar o estado', e);
-  }
-}
-document.querySelectorAll('.states button').forEach(b => b.onclick = () => S.cur && setStatus(S.cur, b.dataset.s));
-function toggleApprove(c, advance = false) {
-  if (c.status !== 'revisar') return setStatus(c, 'revisar');
-  const v = visible(), i = v.indexOf(c);
-  const next = advance && ([...v.slice(i + 1), ...v.slice(0, Math.max(i, 0))].find(x => x.status === 'revisar') || null);
-  setStatus(c, 'aprovado');
-  if (next) select(next);
-  else if (S.cur === c && !matches(c)) select(visible()[0] || null);
-}
-const togglePublish = c => setStatus(c, c.status === 'publicado' ? 'aprovado' : 'publicado');
-
-/* ---------- confirmação ---------- */
-function confirmBox({title, body, ok, extra = ''}) {
-  const d = $('#confirmDlg');
-  $('#cTitle').textContent = title; $('#cBody').textContent = body; $('#cExtra').innerHTML = extra; $('#cOk').textContent = ok;
-  d.returnValue = '';
-  d.showModal(); $('#cOk').focus();
-  return new Promise(res => d.addEventListener('close', () => res(d.returnValue === 'ok'), {once: true}));
-}
-
-function releaseVideos(pred) {  // Windows não move arquivo aberto: solta o player e as miniaturas
-  if (S.cur && pred(S.cur)) stopPlayer();
-  for (const c of S.list) if (pred(c)) { const v = frameOf(c)?.querySelector('video'); if (v) { v.removeAttribute('src'); v.load(); } }
-}
-
-/* ---------- apagar corte ---------- */
-async function deleteClip(c) {
-  const ok = await confirmBox({title: `Apagar corte ${nn(c.id)}?`, body: `“${c.title}” vai para a lixeira. Dá para restaurar depois.`, ok: 'Apagar corte'});
-  if (!ok) return;
-  const v = visible(), i = v.indexOf(c);
-  const next = v[i + 1] || v[i - 1] || null;
-  const f = frameOf(c);
-  releaseVideos(x => x === c);
-  if (f) { f.classList.add('striking'); }
-  let r;
-  try { r = await api('/api/delete', {source: c.source.id, clip: c.id}); }
-  catch (e) { if (f) f.classList.remove('striking'); renderStage(); return fail('Não deu para apagar o corte', e); }
-  await new Promise(res => setTimeout(res, reduced.matches ? 0 : 300));
-  const s = c.source; s.clips.splice(s.clips.indexOf(c), 1); S.list.splice(S.list.indexOf(c), 1);
-  f?.remove();
-  const l = document.querySelector(`.leader[data-src="${CSS.escape(s.id)}"] .c`);
-  if (l) l.textContent = s.clips.length ? `${s.clips.length} ${s.clips.length > 1 ? 'cortes' : 'corte'}` : 'sem cortes';
-  S.cur = null; select(next, {draw: false}); counts(); applyFilter(); trashCount();
-  if (!s.clips.length && S.src === s.id) goHome();
-  const k = keyOf(c);
-  toast('Corte apagado', {undo: () => restoreItem(r.item, k, 'Corte restaurado')});
-}
-
-async function restoreItem(item, selectKey, msg) {
-  try { await api('/api/restore', {item}); await load(selectKey); toast(msg); }
-  catch (e) { fail('Não deu para restaurar', e); }
-}
-
-/* ---------- apagar vídeo de origem ---------- */
-// Excluir um vídeo leva tudo junto (cortes, capas, download, transcrição/legendas) para a lixeira.
-async function deleteVideo(v) {
-  const n = v.clips ? v.clips.length : 0, size = (v.output_bytes || 0) + (v.work_bytes || 0);
-  if (v.prepared === false && !n && !size && !running(v.job)) {  // só a tarefa (preparo cancelado/falho): nada no disco
-    let r;
-    try { r = await api('/api/delete-video', {source: v.id}); } catch (e) { return fail('Não deu para remover', e); }
-    if (D.data) loadDisc();
-    return toast('Removido da lista (não havia nada baixado)');
-  }
-  const parts = [n ? `${n} ${n > 1 ? 'cortes' : 'corte'} e capas` : null, 'o vídeo baixado', 'a transcrição e as legendas'].filter(Boolean);
-  const ok = await confirmBox({
-    title: 'Excluir vídeo?',
-    body: `“${v.title}”: ${parts.join(', ')} vão para a lixeira${size ? ` (${fmtBytes(size)})` : ''}. Dá para restaurar; o espaço só é liberado ao esvaziar a lixeira.`,
-    ok: 'Excluir vídeo'});
-  if (!ok) return;
-  releaseVideos(c => c.source.id === v.id);
-  let r;
-  try { r = await api('/api/delete-video', {source: v.id}); }
-  catch (e) { await load(); return fail('Não deu para excluir o vídeo', e); }
-  if (S.cur && S.cur.source.id === v.id) S.cur = null;
-  await load();
-  if (S.src === v.id) goHome();
-  if (D.data) loadDisc();
-  if (!r.item) return toast('Removido da lista (não havia nada baixado)');
-  toast('Vídeo excluído', {undo: () => restoreItem(r.item, null, 'Vídeo restaurado').then(() => D.data && loadDisc())});
-}
-const openSourceDelete = s => deleteVideo(s);
-
-/* ---------- lixeira ---------- */
-async function openTrash() {
-  const d = $('#trashDlg');
-  if (!d.open) d.showModal();
-  const body = $('#trashBody'), act = $('#trashActions');
-  let t;
-  try { t = await api('/api/trash'); } catch (e) { body.innerHTML = `<p class="empty-note">Não deu para ler a lixeira: ${esc(e.message)}</p>`; return; }
-  $('#nTrash').textContent = t.items.length || '';
-  const close = '<button class="btn ghost" data-t="close">Fechar</button>';
-  if (!t.items.length) {
-    body.innerHTML = '<p class="empty-note">A lixeira está vazia. Cortes e vídeos apagados ficam aqui até você esvaziar.</p>';
-    act.innerHTML = close; return;
-  }
-  const when = ms => new Date(ms).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'});
-  body.innerHTML = `<ul class="titems">${t.items.map(i => `<li><div class="info">
-      <b>${esc(i.kind === 'clip' ? `${nn(i.clip)}. ${i.title}` : i.title)}</b>
-      <span>${i.kind === 'video' ? `vídeo completo${i.clips ? ` com ${i.clips} ${i.clips === 1 ? 'corte' : 'cortes'}` : ''} (download e legendas)`
-        : i.kind === 'source' ? `vídeo de origem com ${i.clips} ${i.clips === 1 ? 'corte' : 'cortes'}` : `corte de ${esc(i.source_title)}`}, ${fmtBytes(i.bytes)}, apagado em ${when(i.deleted_at)}</span></div>
-      <button class="btn ghost" data-t="restore" data-id="${esc(i.id)}" data-k="${i.kind === 'clip' ? esc(i.source + '/' + i.clip) : ''}" data-kind="${i.kind}">Restaurar</button></li>`).join('')}</ul>`;
-  if (D.data) loadDisc();
-  act.innerHTML = `${close}<button class="btn danger" data-t="empty" data-files="${t.files}" data-bytes="${t.bytes}">Esvaziar lixeira</button>`;
-}
-$('#trashDlg').addEventListener('click', async e => {
-  const b = e.target.closest('[data-t]'); if (!b) return;
-  const t = b.dataset.t;
-  if (t === 'close') $('#trashDlg').close();
-  else if (t === 'restore') {
-    b.disabled = true;
-    try { await api('/api/restore', {item: b.dataset.id}); await load(b.dataset.k || null);
-      toast(b.dataset.kind === 'clip' ? 'Corte restaurado' : 'Vídeo restaurado'); }
-    catch (err) { fail('Não deu para restaurar', err); }
-    openTrash();
-  } else if (t === 'empty') {
-    const files = +b.dataset.files, bytes = +b.dataset.bytes;
-    $('#trashActions').innerHTML = `<p style="margin:0 auto 0 0;font-size:14px">Apagar de vez ${files} ${files === 1 ? 'arquivo' : 'arquivos'} (${fmtBytes(bytes)})? Não dá para desfazer.</p>
-      <button class="btn ghost" data-t="cancelEmpty">Cancelar</button><button class="btn danger" data-t="confirmEmpty">Esvaziar lixeira</button>`;
-    $('#trashActions [data-t=cancelEmpty]').focus();
-  } else if (t === 'cancelEmpty') openTrash();
-  else if (t === 'confirmEmpty') {
-    try { const r = await api('/api/trash/empty', {}); toast(`Lixeira esvaziada, ${fmtBytes(r.freed)} liberados`); }
-    catch (err) { fail('Não deu para esvaziar a lixeira', err); }
-    openTrash();
-  }
-});
-
-/* ---------- barra ---------- */
-document.querySelectorAll('.count').forEach(b => b.onclick = () => {
-  S.filter = S.filter === b.dataset.f ? null : b.dataset.f;
-  counts(); applyFilter();
-  if (!S.cur || !matches(S.cur)) select(visible()[0] || null);
-});
-$('#q').addEventListener('input', e => {
-  S.q = e.target.value.trim().toLowerCase(); applyFilter();
-  if (!S.cur || !matches(S.cur)) select(visible()[0] || null, {draw: false});
-});
-$('#trashBtn').onclick = openTrash;
-$('#helpBtn').onclick = () => $('#helpDlg').showModal();
-$('#prev').onclick = () => move(-1);
-$('#next').onclick = () => move(1);
-$('#delBtn').onclick = () => S.cur && deleteClip(S.cur);
-
-
-/* ---------- abas ---------- */
-/* ---------- celular: vídeo | ficha ---------- */
-function setPanel(mp) {
-  document.body.dataset.mp = mp;
-  document.querySelectorAll('.mtabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.mp === mp)));
-}
-document.querySelectorAll('.mtabs button').forEach(b => b.onclick = () => setPanel(b.dataset.mp));
-setPanel('video');
-
-let VIEW = 'cortes';
-// Tela inicial = lista de vídeos (seus + em alta). A mesa de corte abre a partir de um vídeo.
-function setView(v) {
-  VIEW = v === 'disc' ? 'disc' : 'cortes';
-  document.body.dataset.view = VIEW;
-  if (VIEW === 'disc') { player.pause(); S.src = null; renderHome(); loadDisc(); }
-}
-function goHome(push = true) {
-  if (push && location.hash !== '#' && location.hash !== '') history.pushState(null, '', '#');
-  setView('disc');
-}
-function openSource(id, clipId, push = true) {
-  const s = S.data.find(x => x.id === id);
-  if (!s || !s.clips.length) { toast('Esse vídeo ainda não tem cortes'); return goHome(push); }
-  S.src = id; S.filter = null;
-  if (push) history.pushState(null, '', '#v/' + encodeURIComponent(id));
-  setView('cortes');
-  $('#srcName').textContent = s.title; $('#srcName').title = s.title;
-  counts(); applyFilter();
-  const c = (clipId != null && s.clips.find(x => x.id === clipId)) || s.clips.find(x => x.status === 'revisar')
-    || s.clips.find(x => x.status === 'aprovado') || s.clips[0];
-  select(c, {draw: false});
-}
-function route(push = false) {
-  const m = /^#v\/(.+)$/.exec(location.hash);
-  if (m && S.data.length) openSource(decodeURIComponent(m[1]), null, push); else setView('disc');
-}
-window.addEventListener('popstate', () => route(false));
-$('#backBtn').onclick = () => goHome();
-$('#homeLink').onclick = e => { e.preventDefault(); goHome(); };
-
-let MSORT = 'todo';
-try { MSORT = localStorage.getItem('shorts-msort') || 'todo'; } catch {}
-function renderUrlTheme() {
-  const sel = $('#urlTheme'), ids = allThemes().map(t => t.id);
-  let cur = sel.value; try { cur = cur || localStorage.getItem('shorts-url-theme') || ''; } catch {}
-  if (!ids.includes(cur)) cur = ids[0] || '';
-  sel.hidden = !multiTheme();
-  sel.innerHTML = themeOpts(cur);
-}
-$('#urlTheme').onchange = e => { try { localStorage.setItem('shorts-url-theme', e.target.value); } catch {} };
-function renderHome() {
-  renderUrlTheme();
-  const cut = S.data.filter(s => s.clips.length);
-  const prepared = ((D.data && D.data.prepared) || []).filter(p => !cut.some(s => s.id === p.id));
-  $('#mine').hidden = !cut.length && !prepared.length;
-  $('#mSort').value = MSORT;
-  const cnt = (s, st) => s.clips.filter(c => c.status === st).length;
-  const tot = st => cut.reduce((n, s) => n + cnt(s, st), 0);
-  $('#mWhen').textContent = `${prepared.length ? `${prepared.length} para cortar · ` : ''}${tot('revisar')} a revisar · ${tot('aprovado')} prontos · ${tot('publicado')} publicados`;
-  // order: S.data comes newest first (folder mtime)
-  const pend = s => cnt(s, 'revisar') ? 0 : cnt(s, 'aprovado') ? 1 : 2;
-  const items = [...prepared.map(p => ({p})), ...cut.map((s, i) => ({s, i}))];
-  const key = it => it.p ? (it.p.channel || '') : (it.s.channel || '');
-  items.sort((a, b) => MSORT === 'channel' ? key(a).localeCompare(key(b), 'pt-BR')
-    : MSORT === 'recent' ? (a.p ? -1 : 0) - (b.p ? -1 : 0) || (a.i ?? -1) - (b.i ?? -1)
-    : (a.p ? -1 : pend(a.s)) - (b.p ? -1 : pend(b.s)) || (a.i ?? -1) - (b.i ?? -1));
-  $('#mGrid').innerHTML = items.map(it => it.p ? readyCard(it.p) : cutCard(it.s)).join('');
-}
-const thumbImg = id => `<span class="th"><img src="https://i.ytimg.com/vi/${encodeURIComponent(id)}/mqdefault.jpg" alt="" loading="lazy"></span>`;
-function cutCard(s) {
-  const n = st => s.clips.filter(c => c.status === st).length, rev = n('revisar'), apr = n('aprovado');
-  const main = rev ? `<button class="btn" data-m="open" title="Abre no primeiro corte a revisar">Revisar ${rev}</button>`
-    : apr ? `<button class="btn go" data-m="open">Publicar ${apr}</button>` : '<button class="btn ghost" data-m="open">Ver cortes</button>';
-  return `<div class="mcard${!rev && !apr ? ' done' : ''}" data-src="${esc(s.id)}">
-    ${thumbImg(s.id)}
-    <span class="bd"><span class="t" title="${esc(s.title)}">${esc(s.title)}</span><span class="ch">${esc(s.channel)} · ${s.clips.length} ${s.clips.length > 1 ? 'cortes' : 'corte'}${multiTheme() && s.theme ? ' · ' + esc(themeName(s.theme)) : ''}</span>
-      <span class="st">${rev ? `<span class="rev"><b>${rev}</b>a revisar</span>` : ''}${apr ? `<span><b>${apr}</b>prontos</span>` : ''}${n('publicado') ? `<span><b>${n('publicado')}</b>publicados</span>` : ''}</span>
-      <span class="acts">${main}<button class="linkbtn" data-m="del">Excluir</button></span></span></div>`;
-}
-function readyCard(p) {
-  const j = p.job, busy = running(j);
-  const what = p.prepared ? 'baixado e transcrito' : busy ? 'preparando' : 'não preparado';
-  const acts = busy ? `<button class="btn ghost" data-m="cancel">Cancelar</button><button class="linkbtn" data-m="log">ver log</button>`
-    : p.prepared ? `<button class="btn" data-m="gen" title="O Claude lê a transcrição, escolhe os melhores momentos e renderiza (uns 10–20 min)">Gerar cortes</button><button class="btn ghost" data-m="cmd" title="Copia o comando para colar no Claude Code (para conversar durante a escolha)">Copiar /shorts</button>`
-    : `<button class="btn" data-m="reprep">Preparar de novo</button>`;
-  return `<div class="mcard${p.prepared && !busy ? ' ready' : ''}" data-ready="${esc(p.id)}">
-    ${thumbImg(p.id)}
-    <span class="bd"><span class="t" title="${esc(p.title)}">${esc(p.title)}</span><span class="ch">${esc(p.channel)}${p.channel ? ' · ' : ''}${p.duration ? fmtLen(p.duration) + ' · ' : ''}${what}</span>
-      ${j ? vstate({...p, cuts: 0, job: j}) : ''}
-      <span class="acts">${multiTheme() && !busy ? `<select class="vth" data-vth aria-label="Tema (canal) dos cortes" title="Os cortes seguem o perfil deste tema">${themeOpts(pickTheme(p))}</select>` : ''}${acts}${p.report && !busy ? '<button class="linkbtn" data-m="report">relatório do Claude</button>' : ''}<a class="ext" href="${esc(p.url)}" target="_blank" rel="noopener">YouTube ↗</a>${busy ? '' : '<button class="linkbtn" data-m="del">Excluir</button>'}</span></span></div>`;
-}
-$('#mGrid').addEventListener('click', async e => {
-  const b = e.target.closest('[data-m],[data-va]'); if (!b) return;
-  const card = b.closest('.mcard'), m = b.dataset.m || b.dataset.va, id = card.dataset.src || card.dataset.ready;
-  if (m === 'ckhelp') return $('#ckDlg').showModal();
-  const p = ((D.data && D.data.prepared) || []).find(x => x.id === id);
-  if (m === 'open') {
-    const s = S.data.find(x => x.id === card.dataset.src);
-    const next = s && (s.clips.find(c => c.status === 'revisar') || s.clips.find(c => c.status === 'aprovado'));
-    openSource(card.dataset.src, next ? next.id : null);
-  } else if (m === 'cmd') copy('/shorts ' + ytUrl(card.dataset.ready), 'Comando copiado: cole no Claude Code');
-  else if (m === 'del') deleteVideo(S.data.find(x => x.id === id) || p);
-  else if (m === 'log' && p && p.job) openLog(p.job.key, p.title);
-  else if (m === 'report') openReport(id, p ? p.title : id);
-  else {
-    try {
-      if (m === 'gen') { askNotify(); await api('/api/shorts/run', {id, theme: p ? pickTheme(p) : null}); toast('O Claude está escolhendo os cortes. Aviso quando acabar.'); }
-      else if (m === 'cancel' && p && p.job) await api('/api/jobs/cancel', {key: p.job.key});
-      else if (m === 'retry' && p && p.job) await api('/api/jobs/retry', {key: p.job.key});
-      else if (m === 'reprep') { askNotify(); await api('/api/prepare', {id, title: p && p.title, max_height: Q720() ? 720 : null}); toast('Preparo iniciado'); }
-    } catch (err) { return fail('Não deu', err); }
-    loadDisc(); kickPoll();
-  }
-});
-$('#mGrid').addEventListener('change', async e => {
-  const sel = e.target.closest('[data-vth]'); if (!sel) return;
-  const id = sel.closest('.mcard').dataset.ready, p = ((D.data && D.data.prepared) || []).find(x => x.id === id);
-  try { await api('/api/video/theme', {id, theme: sel.value}); if (p) p.theme = sel.value; toast('Os cortes deste vídeo vão seguir o tema ' + themeName(sel.value)); }
-  catch (err) { fail('Não deu para trocar o tema', err); }
-});
-async function openReport(id, title) {
-  try { const r = await api('/api/report?id=' + encodeURIComponent(id)); clearTimeout(logTimer);
-    $('#logTitle').textContent = 'Relatório do Claude: ' + title; $('#logPre').textContent = r.text;
-    if (!$('#logDlg').open) $('#logDlg').showModal(); }
-  catch (e) { fail('Sem relatório', e); }
-}
-$('#mSort').onchange = e => { MSORT = e.target.value; try { localStorage.setItem('shorts-msort', MSORT); } catch {} renderHome(); };
-
-/* ---------- descobrir ---------- */
-const D = {data: null, f: {hideCut: false, onlyOk: false, product: false, showHidden: false, theme: ''}, timer: null, sel: null};
-try { Object.assign(D.f, JSON.parse(localStorage.getItem('shorts-disc-f') || '{}')); } catch {}
-const fmtN = n => n >= 1e6 ? (n / 1e6).toLocaleString('pt-BR', {maximumFractionDigits: 1}) + ' mi'
-  : n >= 1e3 ? Math.round(n / 1e3).toLocaleString('pt-BR') + ' mil' : String(Math.round(n || 0));
-const fmtAge = d => d < 1 ? 'hoje' : d < 2 ? 'ontem' : `há ${Math.round(d)} dias`;
-const fmtLen = s => { s = Math.round(s || 0); if (s < 60) return `${s} s`; const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? `${h}h${nn(m)}` : `${m} min`; };
-const stampDate = st => { const m = /^(\d{4})-(\d\d)-(\d\d)_(\d\d)(\d\d)/.exec(st || ''); return m ? `${m[3]}/${m[2]} às ${m[4]}:${m[5]}` : st; };
-const ytUrl = id => 'https://www.youtube.com/watch?v=' + id;
-const running = j => j && ['running', 'queued', 'waiting'].includes(j.status);
-const active = j => j && (j.status === 'running' || j.status === 'queued');
-const hhmm = t => new Date(t * 1000).toLocaleTimeString('pt-BR', {hour: '2-digit', minute: '2-digit'});
-const ddmm = t => new Date(t * 1000).toLocaleDateString('pt-BR', {day: '2-digit', month: '2-digit', year: '2-digit'});
-
-function cookieInfo(ck) {
-  if (!ck) return null;
-  if (ck.mode === 'browser') return {cls: 'ok', text: `Login: cookies do ${ck.browser}`, long: `O pipeline usa os cookies do ${ck.browser} (YT_COOKIES_BROWSER).`};
-  if (ck.mode === 'none') return {cls: ck.last_bot ? 'bad' : '', text: ck.last_bot ? 'YouTube bloqueou: configurar login' : 'Login do YouTube: não configurado',
-    long: ck.last_bot ? `O YouTube recusou um download às ${hhmm(ck.last_bot)}. Sem cookies, o jeito é esperar algumas horas ou configurar abaixo.` : 'Sem cookies: funciona até o YouTube pedir login.'};
-  if (!ck.logged) return {cls: 'bad', text: 'cookies.txt sem login', long: 'O cookies.txt não tem cookies de sessão do YouTube/Google: exporte de novo com a conta logada.'};
-  if (ck.expired) return {cls: 'bad', text: 'Cookies vencidos', long: `Os cookies de login venceram em ${ddmm(ck.expires)}. Exporte de novo.`};
-  if (ck.rejected) return {cls: 'bad', text: 'Cookies recusados', long: 'O YouTube recusou mesmo com o cookies.txt atual (sessão encerrada ou trocada pelo navegador). Exporte de novo, numa janela anônima.'};
-  return {cls: 'ok', text: `Login OK · vence ${ddmm(ck.expires)}`, long: `cookies.txt com login, válido até ${ddmm(ck.expires)}.`};
-}
-
-async function loadDisc(run) {
-  let d;
-  try { d = await api('/api/discover' + (run ? '?run=' + encodeURIComponent(run) : (D.data && D.data.stamp && D.keepRun ? '?run=' + encodeURIComponent(D.data.stamp) : ''))); }
-  catch (e) { $('#dGrid').innerHTML = `<p class="empty-note">Não deu para ler a descoberta: ${esc(e.message)}</p>`; return; }
-  const finished = D.data && running(D.data.job) && d.job && !running(d.job);
-  D.data = d;
-  if (finished) {
-    D.keepRun = false;
-    if (d.job.status === 'ok') { toast('Busca concluída'); return loadDisc(); }
-    toast(d.job.status === 'cancelled' ? 'Busca cancelada' : 'A busca falhou: veja o log', {error: d.job.status === 'error'});
-  }
-  renderDisc();
-  if (VIEW === 'disc') renderHome();
-  schedulePoll();
-}
-
-function schedulePoll() {
-  clearTimeout(D.timer);
-  const d = D.data; if (!d) return;
-  const all = [...d.items, ...(d.prepared || [])];
-  const busy = active(d.job) || all.some(v => active(v.job));
-  const waiting = all.some(v => v.job && v.job.status === 'waiting');
-  if (busy || waiting) D.timer = setTimeout(() => loadDisc(), busy ? (VIEW === 'disc' ? 1500 : 5000) : 10000);
-}
-
-function discVisible() {
-  const f = D.f;
-  return D.data.items.filter(v => (f.showHidden || !v.hidden) && (!f.hideCut || !v.cuts)
-    && (!f.theme || (v.themes || []).includes(f.theme))
-    && (!f.onlyOk || v.permission === 'sim') && (!f.product || (v.product_hits || []).length));
-}
-
-function renderDisc() {
-  const d = D.data;
-  $('#dWhen').textContent = d.stamp ? `busca de ${stampDate(d.stamp)} · ${d.items.length} vídeos` : 'nenhuma busca ainda';
-  const sel = $('#dRun');
-  sel.hidden = d.runs.length < 2;
-  sel.innerHTML = d.runs.map(r => `<option value="${esc(r)}"${r === d.stamp ? ' selected' : ''}>${esc(stampDate(r))}</option>`).join('');
-  const bl = d.blocked || [];
-  $('#dBlocked').hidden = !bl.length; $('#dBlocked').textContent = `Canais bloqueados (${bl.length})`;
-  const ci = cookieInfo(d.health && d.health.cookies), ck = $('#dCk');
-  ck.hidden = !ci;
-  if (ci) { ck.className = 'ckchip ' + ci.cls; ck.textContent = ci.text; ck.title = ci.long; $('#ckState').textContent = ci.long; }
-  renderThemes();
-  if (!$('#dDays').dataset.set) { $('#dDays').value = String(d.days || 14); if (!$('#dDays').value) $('#dDays').value = '14'; $('#dDays').dataset.set = 1; }
-  const j = d.job, busy = running(j);
-  $('#dRunBtn').disabled = busy; $('#dRunBtn').textContent = busy ? 'Buscando…' : 'Buscar agora';
-  $('#dCancel').hidden = !busy; $('#dLog').hidden = !j;
-  const line = $('#dJob');
-  line.textContent = j ? (busy ? (j.lines[0] || 'começando…') : j.status === 'ok' ? '' : j.status === 'cancelled' ? 'busca cancelada'
-    : j.bot ? 'o YouTube bloqueou a busca (anti-robô): veja o selo de login' : 'a busca falhou') : '';
-  line.classList.toggle('err', !!j && j.status === 'error');
-  line.title = line.textContent;
-  document.querySelectorAll('.chip[data-df]').forEach(b => b.setAttribute('aria-pressed', String(!!D.f[b.dataset.df])));
-
-  const list = discVisible(), grid = $('#dGrid');
-  if (!d.items.length) {
-    grid.innerHTML = '<p class="empty-note">Nenhuma busca feita ainda. Clique em <b>Buscar agora</b>: leva uns minutos (procura nas buscas e canais dos temas marcados).</p>'; return;
-  }
-  if (!list.length) { grid.innerHTML = '<p class="empty-note">Nenhum vídeo com esses filtros.</p>'; return; }
-  grid.innerHTML = list.map(v => card(v, d.items.indexOf(v) + 1)).join('');
-}
-
-const allThemes = () => (D.data && D.data.themes) || [];
-const multiTheme = () => allThemes().length > 1;
-// tema para o qual o vídeo será cortado: o já escolhido, o filtro ativo, ou o 1º tema que achou o vídeo
-const pickTheme = v => v.vtheme || v.theme || (D.f.theme && (v.themes || []).includes(D.f.theme) ? D.f.theme : (v.themes || [])[0]) || (allThemes()[0] || {}).id;
-const themeOpts = sel => allThemes().map(t => `<option value="${esc(t.id)}"${t.id === sel ? ' selected' : ''}>${esc(t.name)}</option>`).join('');
-const themeName = id => ((D.data && D.data.themes || []).find(t => t.id === id) || {}).name || id;
-function renderThemes() {
-  const d = D.data, ts = d.themes || [], busy = running(d.job);
-  const ids = ts.map(t => t.id);
-  if (!D.sel) D.sel = ts.filter(t => t.on).map(t => t.id);
-  D.sel = D.sel.filter(id => ids.includes(id));
-  if (!D.sel.length && ts.length) D.sel = [ts[0].id];
-  $('#dThemes').innerHTML = '<span class="lbl">Buscar em:</span>' + ts.map(t =>
-    `<button class="chip theme" data-th="${esc(t.id)}" aria-pressed="${D.sel.includes(t.id)}"${busy ? ' disabled' : ''}
-      title="${esc(t.queries.length + ' buscas' + (t.channels.length ? ' · ' + t.channels.length + ' canais' : '') + ': ' + t.queries.join(', '))}">${esc(t.name)}</button>`).join('')
-    + '<button class="linkbtn" id="dThEdit">editar temas</button>';
-  // filtro de resultado: só quando a busca mostrada tem mais de um tema
-  const inRun = [...new Set(d.items.flatMap(v => v.themes || []))];
-  const tf = $('#dTf');
-  if (D.f.theme && !inRun.includes(D.f.theme)) D.f.theme = '';
-  tf.hidden = inRun.length < 2;
-  tf.innerHTML = '<option value="">Todos os temas</option>' + inRun.map(id => `<option value="${esc(id)}"${id === D.f.theme ? ' selected' : ''}>${esc(themeName(id))}</option>`).join('');
-}
-$('#dThemes').addEventListener('click', e => {
-  if (e.target.closest('#dThEdit')) return openThemes();
-  const b = e.target.closest('[data-th]'); if (!b) return;
-  const id = b.dataset.th;
-  if (D.sel.includes(id)) { if (D.sel.length === 1) return toast('Escolha pelo menos um tema'); D.sel = D.sel.filter(x => x !== id); }
-  else D.sel.push(id);
-  renderThemes();
-});
-$('#dTf').onchange = e => { D.f.theme = e.target.value; try { localStorage.setItem('shorts-disc-f', JSON.stringify(D.f)); } catch {} renderDisc(); };
-
-const TH = {edit: null};
-function openThemes() { showThemeList(); if (!$('#themeDlg').open) $('#themeDlg').showModal(); }
-function showThemeList() {
-  const ts = (D.data && D.data.themes) || [];
-  $('#thTitle').textContent = 'Temas de busca'; $('#thList').hidden = false; $('#thForm').hidden = true;
-  $('#thItems').innerHTML = ts.map(t => `<li><div class="info"><b>${esc(t.name)}</b><span>${t.queries.length} buscas · ${t.keywords.length ? 'filtro: ' + esc(t.keywords.slice(0, 4).join(', ')) + (t.keywords.length > 4 ? '…' : '') : t.filter === 'tech' ? 'filtro embutido de tecnologia' : 'sem filtro'}${t.channels.length ? ' · ' + t.channels.length + ' canais' : ''} · ${t.profile ? 'com perfil' : 'perfil padrão'}</span></div>
-    <button class="btn ghost" data-te="${esc(t.id)}">Editar</button>${ts.length > 1 ? `<button class="linkbtn" data-td="${esc(t.id)}">apagar</button>` : ''}</li>`).join('');
-}
-function showThemeForm(t) {
-  TH.edit = t ? t.id : null;
-  $('#thTitle').textContent = t ? 'Editar tema' : 'Novo tema';
-  $('#thList').hidden = true; $('#thForm').hidden = false;
-  $('#thName').value = t ? t.name : '';
-  $('#thQ').value = t ? t.queries.join('\n') : '';
-  $('#thK').value = t ? t.keywords.join(', ') : '';
-  $('#thTech').checked = !!(t && t.filter === 'tech');
-  $('#thP').value = (t && t.profile) || '';
-  $('#thH').value = ((t && t.hashtags) || []).join(' ');
-  const own = new Set(t ? t.channels : []);
-  const chs = (D.data && D.data.channels) || [];
-  $('#thCh').innerHTML = chs.length ? chs.map(n => `<label><input type="checkbox" value="${esc(n)}"${own.has(n) ? ' checked' : ''}> ${esc(n)}</label>`).join('')
-    : '<span class="meta-sub">Nenhum canal com endereço em discover.json.</span>';
-  $('#thName').focus();
-}
-$('#thNew').onclick = () => showThemeForm(null);
-$('#thBack').onclick = showThemeList;
-$('#thItems').addEventListener('click', async e => {
-  const ed = e.target.closest('[data-te]'), del = e.target.closest('[data-td]');
-  const ts = D.data.themes || [];
-  if (ed) return showThemeForm(ts.find(t => t.id === ed.dataset.te));
-  if (del) {
-    const t = ts.find(x => x.id === del.dataset.td);
-    $('#themeDlg').close();
-    const ok = await confirmBox({title: `Apagar o tema ${t.name}?`, body: 'As buscas deste tema saem do discover.json. Buscas já feitas continuam na lista.', ok: 'Apagar'});
-    if (ok) { try { D.data.themes = (await api('/api/themes/delete', {id: t.id})).themes; toast('Tema apagado'); renderThemes(); renderHome(); } catch (err) { fail('Não deu para apagar', err); } }
-    openThemes();
-  }
-});
-$('#thForm').onsubmit = async e => {
-  e.preventDefault();
-  const body = {id: TH.edit, name: $('#thName').value.trim(),
-    queries: $('#thQ').value.split('\n').map(x => x.trim()).filter(Boolean),
-    keywords: $('#thK').value.split(',').map(x => x.trim()).filter(Boolean),
-    tech_filter: $('#thTech').checked, profile: $('#thP').value, hashtags: $('#thH').value,
-    channels: [...$('#thCh').querySelectorAll('input:checked')].map(i => i.value)};
-  try {
-    const r = await api('/api/themes/save', body);
-    D.data.themes = r.themes;
-    if (!TH.edit && D.sel && !D.sel.includes(r.id)) D.sel.push(r.id);
-    toast(TH.edit ? 'Tema salvo' : 'Tema criado e marcado para a próxima busca');
-    renderThemes(); renderHome(); showThemeList();
-  } catch (err) { fail('Não deu para salvar', err); }
-};
-
-function shortsState(v, j) {
-  if (j.status === 'queued') return '<div class="vstate">Na fila para gerar cortes (espera a GPU)…</div>';
-  if (j.status === 'running') {
-    const pr = j.progress || {}, st = pr.steps || [], cur = pr.stage || 0;
-    return `<div class="vstate"><div class="ph"><span>${esc(pr.label || 'Claude começando…')}</span><span>${j.started ? 'há ' + fmtLen(Date.now() / 1000 - j.started) : ''}</span></div>
-      <div class="bar2"><i></i></div>
-      <div class="steps3">${st.map((n, i) => `<span class="${i < cur ? 'done' : i === cur ? 'on' : ''}">${i < cur ? '✓ ' : ''}${n}</span>`).join('<span>›</span>')}</div></div>`;
-  }
-  if (j.status === 'error') return '<div class="vstate err">A geração de cortes falhou. <button class="linkbtn" data-va="log" data-m="log">ver log</button></div>';
-  if (j.status === 'cancelled') return '<div class="vstate">Geração de cortes cancelada</div>';
-  if (j.status === 'ok' && !v.cuts) return '<div class="vstate">O Claude terminou sem cortes bons neste vídeo. <button class="linkbtn" data-va="report" data-m="report">ver por quê</button></div>';
-  return null;
-}
-
-function vstate(v) {
-  const j = v.job;
-  if (j && j.kind === 'shorts') { const s = shortsState(v, j); if (s) return s; }
-  if (j && j.status === 'queued') return '<div class="vstate">Na fila para preparar…</div>';
-  if (j && j.status === 'waiting') return `<div class="vstate err">Bloqueado pelo YouTube. Nova tentativa às ${hhmm(j.retry_at)} (${j.attempt + 1}/${j.max_tries}). <button class="linkbtn" data-va="retry">tentar agora</button> · <button class="linkbtn" data-va="ckhelp">configurar login</button></div>`;
-  if (j && j.status === 'running') {
-    const pr = j.progress;
-    if (!pr) return `<div class="vstate">${esc(j.lines[0] || 'Preparando…')}<div class="bar2"><i></i></div></div>`;
-    const order = ['baixar', 'transcrever'], cur = pr.phase === 'transcribe' || pr.phase === 'model' ? 1 : 0;
-    return `<div class="vstate"><div class="ph"><span>${esc(pr.label)}${pr.phase === 'merge' || pr.phase === 'model' ? '…' : ` <b>${pr.pct}%</b>`}</span><span>${pr.left ? `faltam ${esc(pr.left)}` : ''}</span></div>
-      <div class="bar2"><i class="real" style="width:${pr.overall}%"></i></div>
-      <div class="steps3">${order.map((n, i) => `<span class="${i < cur ? 'done' : i === cur ? 'on' : ''}">${i < cur ? '✓ ' : ''}${n}</span>`).join('<span>›</span>')}<span>›</span><span>cortar no /shorts</span></div></div>`;
-  }
-  if (v.cuts) return `<div class="vstate ok">${v.cuts} ${v.cuts > 1 ? 'cortes feitos' : 'corte feito'}</div>`;
-  if (v.prepared) return '<div class="vstate ok">Baixado e transcrito: pronto para cortar</div>';
-  if (j && j.status === 'error' && j.bot) return '<div class="vstate err">O YouTube pediu login (checagem anti-robô). <button class="linkbtn" data-va="ckhelp">como resolver</button> · <button class="linkbtn" data-va="log">log</button></div>';
-  if (j && j.status === 'error') return '<div class="vstate err">O preparo falhou. <button class="linkbtn" data-va="log">ver log</button></div>';
-  if (j && j.status === 'cancelled') return '<div class="vstate">Preparo cancelado</div>';
-  if (v.started) return '<div class="vstate">Download começado (incompleto)</div>';
-  return '<div class="vstate"></div>';
-}
-
-function card(v, rank) {
-  const out = v.outlier || 0, prep = running(v.job);
-  const perm = v.permission || '?';
-  const p3 = ['sim', '?', 'nao'].map(p => `<button data-va="perm" data-p="${p}" aria-pressed="${perm === p}" title="${p === 'sim' ? 'Canal autoriza cortes' : p === 'nao' ? 'Canal não autoriza cortes' : 'Permissão não confirmada'}">${p === 'nao' ? 'não' : p}</button>`).join('');
-  return `<article class="vcard${v.hidden || perm === 'nao' ? ' dim' : ''}" data-id="${esc(v.id)}">
-    <a class="vthumb" href="${esc(v.url || ytUrl(v.id))}" target="_blank" rel="noopener" tabindex="-1">
-      <img src="https://i.ytimg.com/vi/${encodeURIComponent(v.id)}/mqdefault.jpg" alt="" loading="lazy">
-      <span class="rk">${nn(rank)}</span><span class="du">${fmtLen(v.duration)}</span>
-      ${out >= 3 ? `<span class="hot">${Math.round(out)}× o normal</span>` : ''}
-    </a>
-    <div class="vbody">
-      <a class="t" href="${esc(v.url || ytUrl(v.id))}" target="_blank" rel="noopener" title="${esc(v.title)}">${esc(v.title)}</a>
-      <div class="ch"><span>${esc(v.channel)} · ${fmtAge(v.age_days || 0)}</span><span class="perm3" role="group" aria-label="Permissão de corte do canal">${p3}</span></div>
-      <div class="stats">
-        <div><b>${fmtN(v.views)}</b><span>views</span></div>
-        <div><b>${fmtN(v.heat)}</b><span>/dia</span></div>
-        <div class="${out >= 3 ? 'up' : ''}"><b>${out ? (out >= 10 ? Math.round(out) : out.toLocaleString('pt-BR', {maximumFractionDigits: 1})) + '×' : '–'}</b><span>× canal</span></div>
-      </div>
-      <div class="tags">${multiTheme() ? (v.vtheme ? `<span class="tag theme" title="Cortes deste vídeo seguem o perfil deste tema">para: ${esc(themeName(v.vtheme))}</span>`
-        : (v.themes || []).map(t => `<span class="tag theme">${esc(themeName(t))}</span>`).join('')) : ''}${v.dev ? '<span class="tag via" title="Voltado para quem programa: perde posição no ranking">público dev</span>' : ''}${(v.product_hits || []).slice(0, 4).map(h => `<span class="tag">produto: ${esc(h)}</span>`).join('')}${v.via ? `<span class="tag via">${esc(v.via)}</span>` : ''}</div>
-      ${vstate(v)}
-      <div class="vacts">
-        ${prep ? `<button class="btn ghost" data-va="cancel">${v.job.kind === 'shorts' ? 'Cancelar geração' : 'Cancelar preparo'}</button>`
-          : v.cuts ? ''
-          : v.prepared ? '<button class="btn" data-va="gen" title="O Claude lê a transcrição, escolhe os melhores momentos e renderiza (uns 10–20 min)">Gerar cortes</button>'
-          : `<button class="btn" data-va="prepcut" title="Baixa, transcreve e o Claude escolhe e renderiza os cortes sozinho">Preparar e cortar</button><button class="btn ghost" data-va="prep" title="Só baixa e transcreve (qualidade: caixa 720p lá em cima)">Só preparar</button>`}
-        ${prep ? '<button class="linkbtn" data-va="log">ver log</button>' : `<button class="linkbtn" data-va="cmd" title="Copia o comando para colar no Claude Code">Copiar /shorts</button>`}
-        ${v.cuts ? '<button class="linkbtn" data-va="see">ver cortes</button>' : ''}
-        <button class="linkbtn" data-va="hide">${v.hidden ? 'Restaurar' : 'Descartar'}</button>
-        <button class="linkbtn" data-va="block" title="Nunca mais mostrar vídeos de ${esc(v.channel)} no Descobrir">Bloquear canal</button>
-      </div>
-    </div>
-  </article>`;
-}
-
-$('#dGrid').addEventListener('click', async e => {
-  const b = e.target.closest('[data-va]'); if (!b) return;
-  const id = b.closest('.vcard').dataset.id, v = D.data.items.find(x => x.id === id); if (!v) return;
-  const a = b.dataset.va;
-  try {
-    if (a === 'prep' || a === 'prepcut' || a === 'gen') {
-      if (v.permission === 'nao' && !(await confirmBox({title: 'Canal não autoriza cortes', body: `${v.channel} está marcado como "não autoriza". Continuar mesmo assim?`, ok: 'Continuar'}))) return;
-      askNotify();
-      const theme = pickTheme(v);
-      if (a === 'gen') { await api('/api/shorts/run', {id, theme}); toast('O Claude está escolhendo os cortes. Aviso quando acabar.'); }
-      else {
-        await api('/api/prepare', {id, title: v.title, max_height: Q720() ? 720 : null, then_shorts: a === 'prepcut', theme});
-        toast(a === 'prepcut' ? 'Preparando; depois o Claude gera os cortes' : `Preparo${Q720() ? ' em 720p' : ''} iniciado`);
-      }
-      kickPoll();
-    } else if (a === 'cancel') { if (v.job) await api('/api/jobs/cancel', {key: v.job.key}); }
-    else if (a === 'report') { return openReport(id, v.title); }
-    else if (a === 'cmd') { copy('/shorts ' + ytUrl(id), 'Comando copiado: cole no Claude Code'); return; }
-    else if (a === 'hide') { await api('/api/discover/hide', {id, hidden: !v.hidden}); toast(v.hidden ? 'Vídeo restaurado' : 'Vídeo descartado'); }
-    else if (a === 'perm') { await api('/api/permission', {channel: v.channel, permission: b.dataset.p, url: v.channel_url}); toast(`Permissão de ${v.channel}: ${b.dataset.p === 'nao' ? 'não' : b.dataset.p}`); }
-    else if (a === 'log') { return openLog(v.job ? v.job.key : 'prepare:' + id, v.title); }
-    else if (a === 'ckhelp') { return $('#ckDlg').showModal(); }
-    else if (a === 'block') {
-      const n = D.data.items.filter(x => x.channel === v.channel).length;
-      if (!(await confirmBox({title: `Bloquear ${v.channel}?`, body: `${n} ${n > 1 ? 'vídeos somem' : 'vídeo some'} desta lista e as próximas buscas ignoram o canal. Dá para desbloquear em "Canais bloqueados".`, ok: 'Bloquear canal'}))) return;
-      await api('/api/block', {channel: v.channel, url: v.channel_url, channel_id: v.channel_id}); toast(`${v.channel} bloqueado`);
-    }
-    else if (a === 'retry') { await api('/api/jobs/retry', {key: v.job ? v.job.key : 'prepare:' + id}); toast('Tentando de novo'); }
-    else if (a === 'see') { openSource(id); return; }
-  } catch (err) { return fail('Não deu', err); }
-  loadDisc();
-});
-document.querySelectorAll('.chip[data-df]').forEach(b => b.onclick = () => {
-  D.f[b.dataset.df] = !D.f[b.dataset.df];
-  try { localStorage.setItem('shorts-disc-f', JSON.stringify(D.f)); } catch {}
-  renderDisc();
-});
-$('#dRun').onchange = e => { D.keepRun = e.target.value !== D.data.runs[0]; loadDisc(e.target.value); };
-$('#dRunBtn').onclick = async () => {
-  try { await api('/api/discover/run', {days: +$('#dDays').value, themes: D.sel}); D.keepRun = false; toast('Buscando vídeos em alta: leva uns minutos'); }
-  catch (e) { return fail('Não deu para buscar', e); }
-  loadDisc();
-};
-$('#dCancel').onclick = async () => { try { await api('/api/jobs/cancel', {key: 'discover'}); } catch (e) { fail('Não deu para cancelar', e); } loadDisc(); };
-$('#dLog').onclick = () => openLog('discover', 'Busca de vídeos em alta');
-$('#dCk').onclick = () => $('#ckDlg').showModal();
-function renderBlocked() {
-  const bl = (D.data && D.data.blocked) || [];
-  $('#blList').innerHTML = bl.length ? bl.map(n => `<li><div class="info"><b>${esc(n)}</b></div><button class="btn ghost" data-unblock="${esc(n)}">Desbloquear</button></li>`).join('')
-    : '<li><div class="info"><span>Nenhum canal bloqueado.</span></div></li>';
-}
-$('#dBlocked').onclick = () => { renderBlocked(); $('#blDlg').showModal(); };
-$('#blList').addEventListener('click', async e => {
-  const b = e.target.closest('[data-unblock]'); if (!b) return;
-  try { await api('/api/block', {channel: b.dataset.unblock, blocked: false}); toast(`${b.dataset.unblock} desbloqueado`); }
-  catch (err) { return fail('Não deu para desbloquear', err); }
-  await loadDisc(); renderBlocked();
-});
-
-let logTimer;
-async function openLog(key, title) {
-  const d = $('#logDlg');
-  $('#logTitle').textContent = title || 'Log';
-  const tick = async () => {
-    try { const j = await api('/api/jobs/log?key=' + encodeURIComponent(key)); const pre = $('#logPre');
-      const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
-      pre.textContent = j.lines.join('\n') || '(sem saída ainda)'; if (atEnd) pre.scrollTop = pre.scrollHeight;
-      if (d.open && running(j)) logTimer = setTimeout(tick, 1500);
-    } catch (e) { $('#logPre').textContent = e.message; }
-  };
-  if (!d.open) d.showModal();
-  await tick(); $('#logPre').scrollTop = $('#logPre').scrollHeight;
-}
-$('#logDlg').addEventListener('close', () => clearTimeout(logTimer));
-
-/* ---------- colar link do YouTube ---------- */
-const Q720 = () => $('#q720').checked;
-try { $('#q720').checked = localStorage.getItem('shorts-q720') === '1'; } catch {}
-$('#q720').onchange = () => { try { localStorage.setItem('shorts-q720', Q720() ? '1' : '0'); } catch {} };
-const YT_RE = /(?:youtube\.com\/(?:watch\?[^\s]*v=|shorts\/|live\/|embed\/)|youtu\.be\/)[A-Za-z0-9_-]{11}/;
-$('#addUrl').addEventListener('submit', async e => {
-  e.preventDefault();
-  const url = $('#urlIn').value.trim(), cut = e.submitter && e.submitter.value === 'cut';
-  if (!url) return;
-  askNotify();
-  try {
-    await api('/api/prepare', {url, max_height: Q720() ? 720 : null, then_shorts: cut, theme: $('#urlTheme').value || null});
-    $('#urlIn').value = '';
-    toast(cut ? 'Preparando; depois o Claude gera os cortes. Aviso quando acabar.' : 'Preparo iniciado');
-  } catch (err) { return fail('Não deu', err); }
-  loadDisc(); kickPoll();
-});
-// colou um link do YouTube na tela de vídeos (fora de um campo): vai direto para a caixa
-document.addEventListener('paste', e => {
-  if (VIEW !== 'disc' || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
-  const t = (e.clipboardData || window.clipboardData).getData('text');
-  if (YT_RE.test(t)) { e.preventDefault(); $('#urlIn').value = t.trim(); $('#urlIn').focus(); toast('Link colado: escolha Só preparar ou Preparar e cortar'); }
-});
-
-/* ---------- tarefas: aviso quando acaba (toast, notificação do sistema, título da aba) ---------- */
-function askNotify() {
-  try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch {}
-}
-const BASE_TITLE = document.title;
-let unseen = 0;
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { unseen = 0; document.title = BASE_TITLE; } });
-function notify(title, body, ok) {
-  toast(body ? `${title}: ${body}` : title, {error: !ok});
-  if (!document.hidden) return;
-  unseen++; document.title = `(${unseen}) ${ok ? '✓' : '!'} ${BASE_TITLE}`;
-  try { if ('Notification' in window && Notification.permission === 'granted') {
-    const n = new Notification(title, {body: body || '', tag: 'mesa-' + title});
-    n.onclick = () => { window.focus(); n.close(); };
-  } } catch {}
-}
-const JW = {seen: new Map(), ui: null, boot: null, timer: null, dismissed: null};
-function jobDone(j) {
-  const ok = j.status === 'ok', t = j.title || '';
-  if (j.kind === 'render') {
-    notify(ok ? `Corte ${nn(j.clip)} renderizado` : `A renderização do corte ${nn(j.clip)} falhou`, '', ok);
-    return load(S.cur && S.cur.source.id === j.vid && S.cur.id === j.clip ? `${j.vid}/${j.clip}` : null);
-  }
-  if (j.kind === 'shorts') {
-    notify(ok ? 'Cortes prontos' : 'A geração de cortes falhou', t.replace(/^Gerando cortes: /, ''), ok);
-    return load().then(() => loadDisc());
-  }
-  if (j.kind === 'prepare') {
-    notify(ok ? 'Vídeo preparado' : 'O preparo falhou', t, ok);
-    return loadDisc();
-  }
-}
-async function pollVersion() {
-  clearTimeout(JW.timer);
-  let v;
-  try { v = await api('/api/version'); }
-  catch { JW.timer = setTimeout(pollVersion, 5000); return; }
-  if (JW.ui === null) JW.ui = v.ui;
-  JW.latest = v.ui;
-  $('#upd').hidden = v.ui === JW.ui || JW.dismissed === v.ui;
-  if (JW.boot && v.boot !== JW.boot) toast('Galeria reiniciada com o código novo');
-  JW.boot = v.boot;
-  const pend = $('#pend');
-  pend.hidden = !v.pending; pend.textContent = v.pending ? 'atualização: ' + v.pending : '';
-  pend.classList.toggle('bad', /erro/.test(v.pending || ''));
-  pend.title = 'A galeria reinicia sozinha com o código novo assim que nenhuma tarefa estiver rodando.';
-  let touchCur = false;
-  for (const j of v.jobs) {
-    const before = JW.seen.get(j.key);
-    if (before && before !== j.status && ['queued', 'running'].includes(before) && ['ok', 'error'].includes(j.status)) jobDone(j);
-    JW.seen.set(j.key, j.status);
-    if (j.kind === 'render') {  // progresso ao vivo no palco
-      const c = S.list.find(x => x.source.id === j.vid && x.id === j.clip);
-      if (c && (active(j) || j.status === 'error')) { c.render = j; if (c === S.cur) touchCur = true; }
-    }
-  }
-  if (touchCur && VIEW !== 'disc') renderStage();
-  const busy = v.jobs.some(active), any = busy || v.jobs.some(j => j.status === 'waiting');
-  $('#jobDot').hidden = !any;
-  JW.timer = setTimeout(pollVersion, busy ? 2000 : 6000);
-}
-const kickPoll = () => setTimeout(pollVersion, 400);
-$('#updGo').onclick = () => location.reload();
-$('#updX').onclick = () => { JW.dismissed = JW.latest; $('#upd').hidden = true; };
-
-/* ---------- teclado ---------- */
-document.addEventListener('keydown', e => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
-  if (document.querySelector('dialog[open]')) return;
-  const tag = e.target.tagName;
-  if ((tag === 'INPUT' && !['range', 'checkbox'].includes(e.target.type)) || tag === 'TEXTAREA') { if (e.key === 'Escape') e.target.blur(); return; }
-  const c = S.cur, k = e.key;
-  if (VIEW === 'disc') { if (k === '?') { e.preventDefault(); $('#helpDlg').showModal(); } return; }
-  if (k === 'Escape') { e.preventDefault(); goHome(); return; }
-  if (k === '/') { e.preventDefault(); $('#q').focus(); $('#q').select(); return; }
-  if (k === '?') { e.preventDefault(); $('#helpDlg').showModal(); return; }
-  if (e.target.type === 'range' && k.startsWith('Arrow')) return;  // setas ajustam o slider
-  if (k === 'j' || k === 'J' || k === 'ArrowUp') { e.preventDefault(); move(-1); return; }
-  if (k === 'k' || k === 'K' || k === 'ArrowDown') { e.preventDefault(); move(1); return; }
-  if (!c) return;
-  if (k === ' ') {
-    if (tag === 'VIDEO' || (tag === 'BUTTON' && !e.target.classList.contains('frame')) || tag === 'SUMMARY' || tag === 'A') return;
-    e.preventDefault(); player.paused ? player.play() : player.pause(); return;
-  }
-  if (k === 'm' || k === 'M') { e.preventDefault(); $('#mute').click(); return; }
-  if (k === '-' || k === '+' || k === '=') { e.preventDefault(); VOL.v += k === '-' ? -0.1 : 0.1; VOL.m = false; applyVol(); toast(`Volume ${Math.round(VOL.v * 100)}`); return; }
-  const map = {t:() => copyTitle(c), d: () => copyDesc(c), b: () => download(c), a: () => toggleApprove(c, true), p: () => togglePublish(c),
-    e: () => c.segments && c.segments.length && openTrim(c)};
-  const fn = map[k.toLowerCase()];
-  if (fn) { e.preventDefault(); fn(); return; }
-  if (k === 'Delete') { e.preventDefault(); deleteClip(c); }
-});
-
-try { localStorage.removeItem('shorts-view'); } catch {}
-load().then(() => route(false));
-pollVersion();
-</script>
+<div class="banner" id="upd" role="status" hidden><span>A galeria tem uma versão nova da tela.</span><button id="updGo">Recarregar</button><button class="x" id="updX" aria-label="Depois">depois</button></div>
+<div class="toast" id="toast" role="status" aria-live="polite"><span id="toastMsg"></span><button id="toastUndo" hidden>Desfazer</button></div>
+<a id="dl" hidden></a>
 </body></html>

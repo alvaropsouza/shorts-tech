@@ -39,6 +39,8 @@ def main() -> None:
 
     wd = Path(a.workdir)  # a workdir (uses source.mp4) or any video file
     src = wd if wd.is_file() else wd / "source.mp4"
+    if not src.is_file():
+        sys.exit(f"Arquivo não encontrado: {src} (apagado, movido ou nome errado?)")
     if wd.is_file():
         wd = wd.parent
     tiles = []
