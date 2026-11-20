@@ -51,6 +51,9 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
   `--selftest` e reinicia sozinho (log em `work/.gallery.log`; `--no-reload` desliga); UI mostra banner.
 - `pipeline/discover.py` (config `discover.json`) → `work/discover/<data>.md|json`: ranking de
   vídeos-fonte em alta (heat = views/dia, outlier vs mediana do canal). Skill `/trends` interpreta.
+  Foco = podcast: `discover.json` → `"format": "podcast"` (busca ganha "podcast" se a palavra-chave não
+  cita o formato; vídeo de busca só entra se título/canal/tags/descrição parecem podcast: podcast, *cast,
+  ep./#nº, entrevista, convidado...; canal monitorado não passa pelo filtro) + `min_duration` 1200 (20 min).
   Temas (`discover.json` → `"themes"`): cada um com `queries`, filtro de assunto (`keywords`, sem
   acento/caixa; ou `"filter": "tech"` = regex embutida; vazio = sem filtro), `dev_penalty`, `on`.
   Canal monitorado pertence aos temas em `"themes"` (sem = 1º tema). `--theme <id>` (repete) ou

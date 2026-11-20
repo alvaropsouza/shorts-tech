@@ -16,6 +16,10 @@ How it ranks (no API key, yt-dlp only):
   1. Candidates from YouTube searches (each theme's "queries", recent uploads only) and
      from the latest uploads of monitored channels (config "channels", by theme).
   2. Long videos only (>= min_duration): those are what yields cuts.
+     Format (discover.json "format": "podcast"): searches get "podcast" appended when the
+     query has no podcast word, and a search result only counts if it looks like a podcast
+     (title/tags/description/channel: podcast, "cast", episode number, entrevista...).
+     Monitored channels are trusted and skip the format check.
   3. Full metadata for each candidate (parallel): exact views, upload time, heatmap...
   4. heat = views per day since upload; outlier = views / median views of the
      channel's recent uploads (a fresh video already above the channel's normal is
@@ -97,6 +101,26 @@ DEV_RE = re.compile(
     r"c[oó]digo|framework|linguagem de programa[cç][aã]o|git(hub)?|sql|leetcode|bootcamp)\b", re.I)
 # "IA"/"AI" only in caps: lowercase "ia"/"ai" are common Portuguese words (eu ia, e aí).
 TOPIC_CAPS_RE = re.compile(r"\b(I\.?A\.?s?|AI)\b")
+
+
+# Formato podcast: conversa longa (o que rende corte). Título/tags/início da descrição/canal.
+PODCAST_RE = re.compile(
+    r"(podcasts?|\w+(?<!broad)cast\b|\bpod\b|\bep(is[oó]dio)?\.?\s*#?\d+|#\d{2,4}\b|"
+    r"\bentrevist(a|as|ado|ada)\b|\bbate[- ]papo\b|\bconvidad[oa]s?\b|\bmesa redonda\b|"
+    r"\bconversa (com|sobre)\b|\bresenha\b|\btalk show\b)", re.I)
+PODCAST_Q_RE = re.compile(r"(podcast|\w+cast\b|entrevista|bate[- ]papo|mesa redonda|resenha)", re.I)
+
+
+def is_podcast(text: str) -> bool:
+    return bool(PODCAST_RE.search(text))
+
+
+def format_query(q: str, fmt: str | None) -> str:
+    """Search text actually sent to YouTube: with format podcast, "podcast" is appended
+    unless the query already names the format."""
+    if fmt == "podcast" and not PODCAST_Q_RE.search(q):
+        return f"{q} podcast"
+    return q
 
 
 def is_tech(text: str) -> bool:
@@ -181,6 +205,8 @@ def details(vid: str) -> dict | None:
                            " ".join(e.get("tags") or [])]),
         "_topic": " ".join([e.get("title") or "", " ".join(e.get("tags") or []),
                             (e.get("description") or "")[:400]]),
+        "_format": " ".join([e.get("title") or "", e.get("channel") or "",
+                             " ".join(e.get("tags") or []), (e.get("description") or "")[:600]]),
     }
 
 
@@ -230,6 +256,7 @@ def main() -> None:
     top = a.top or cfg.get("top", 25)
     min_dur = cfg.get("min_duration", 600)
     per_query = cfg.get("per_query", 15)
+    fmt = cfg.get("format")  # "podcast" = só conversas longas; ausente = qualquer vídeo
     all_themes = discover_themes(cfg)
     if a.list_themes:
         for t in all_themes:
@@ -248,7 +275,7 @@ def main() -> None:
         themes = [{**themes[0], "queries": a.query}]
     tids = [t["id"] for t in themes]
     match = {t["id"]: theme_matcher(t) for t in themes}
-    log(f"[temas] {', '.join(t['name'] for t in themes)}")
+    log(f"[temas] {', '.join(t['name'] for t in themes)}" + (f" · formato: {fmt}" if fmt else ""))
     # (query, theme id): the same search text under two themes runs once
     queries: dict[str, list[str]] = {}
     for t in themes:
@@ -272,7 +299,7 @@ def main() -> None:
     cands: dict[str, dict] = {}
     qfound: dict[str, int] = {}
     for i, (q, qt) in enumerate(queries.items(), 1):
-        found = search(q, days, per_query)
+        found = search(format_query(q, fmt), days, per_query)
         qfound[q] = len(found)
         log(f"[busca {i}/{len(queries)}] '{q}': {len(found)} vídeos")
         for c in found:
@@ -316,6 +343,12 @@ def main() -> None:
               and v.get("channel_id") not in bl_ids and v.get("channel_url") not in bl_urls]
     vids = [v for v in recent
             if (v["language"] or "pt").lower().startswith(langs) and v["views"] >= min_views]
+    if fmt == "podcast":  # canal monitorado = escolhido a dedo, não passa pelo filtro de formato
+        n0 = len(vids)
+        mon = {c.get("name", "").strip().lower() for c in channels}
+        vids = [v for v in vids if v["via"].startswith("canal:")
+                or v["channel"].strip().lower() in mon or is_podcast(v["_format"])]
+        log(f"[formato] {n0 - len(vids)} vídeos não parecem podcast → fora")
     eligible = vids  # recentes, longos, no idioma, com views: o que o filtro de assunto vai julgar
     for v in vids:  # each theme judges with its own topic filter
         v["themes"] = [t for t in tids if t in v["_themes"] and match[t](v["_topic"])]
@@ -367,6 +400,7 @@ def main() -> None:
     for v in ranked:
         v.pop("_text", None)
         v.pop("_topic", None)
+        v.pop("_format", None)
         v.pop("_themes", None)
         v.pop("_queries", None)
         v["permission"] = perm.get(v["channel"].strip().lower(), "?")
@@ -374,7 +408,8 @@ def main() -> None:
                                            encoding="utf-8")
     md = [f"# Descoberta — {datetime.now():%d/%m/%Y %H:%M}",
           f"Temas: {', '.join(t['name'] for t in themes)}",
-          f"Últimos {days} dias · vídeos ≥ {min_dur // 60} min · {len(vids)} analisados",
+          f"Últimos {days} dias · vídeos ≥ {min_dur // 60} min{' · só podcast' if fmt == 'podcast' else ''}"
+          f" · {len(vids)} analisados",
           "", "heat = views/dia · outlier = views ÷ mediana do canal (>1 = acima do normal) · "
           "perm = permissão de corte (config)", "",
           "| # | Vídeo | Canal | Tema | Idade | Views | Heat/dia | Outlier | Likes% | Duração | Produto | Heatmap | Perm |",
@@ -389,7 +424,8 @@ def main() -> None:
                   f"{v['like_rate']} | {fmt_ts(v['duration'])} | "
                   f"{', '.join(v['product_hits'][:3]) or '-'} | {'sim' if v['heatmap'] else '-'} | "
                   f"{v['permission']} |")
-    md += ["", "## Buscas", "achou = resultados da busca · básico = recentes, longos, no idioma, com views · "
+    md += ["", "## Buscas", "achou = resultados da busca · básico = recentes, longos, no idioma, com views"
+           + (", formato podcast" if fmt == "podcast" else "") + " · "
            "filtro tirou = barrados pelo filtro de assunto", "",
            "| Busca | Achou | Básico | Filtro tirou | No ranking |", "|---|---|---|---|---|"]
     for q, st in qstats.items():
