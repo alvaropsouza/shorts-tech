@@ -1,5 +1,5 @@
 // Vídeos em alta (discover.py): ranking, filtros, temas de busca, login do YouTube, canais bloqueados.
-import {$, $$, esc, nn, fmtN, fmtAge, fmtLen, hhmm, ddmm, stampDate, ytUrl, api, toast, fail, copy, confirmBox, askNotify, store, active, running} from './util.js';
+import {$, $$, esc, nn, fmtN, fmtAge, fmtLen, hhmm, ddmm, stampDate, ytUrl, api, toast, fail, copy, confirmBox, askNotify, notify, store, active, running} from './util.js';
 import {D, UI, allThemes, multiTheme, themeName, pickTheme} from './state.js';
 import {renderHome, Q720} from './home.js';
 import {openSource} from './nav.js';
@@ -28,6 +28,7 @@ export async function loadDisc(run) {
     toast(d.job.status === 'cancelled' ? 'Busca cancelada' : 'A busca falhou: veja o log', {error: d.job.status === 'error'});
   }
   renderDisc();
+  notifyHot(d);
   if (UI.view === 'home') renderHome();
   schedulePoll();
 }
@@ -79,40 +80,40 @@ function renderDisc() {
 // nichos prontos: viram tema (discover.json) no 1º clique
 // keywords = filtro de assunto (palavra inteira, sem acento/caixa, no título/tags/descrição); profile = perfil do /shorts
 const PRESETS = [
-  {name: 'Tecnologia', filter: 'tech', queries: ['inteligência artificial podcast', 'mercado de tecnologia', 'celular lançamento review', 'curiosidades tecnologia', 'podcast tecnologia']},
-  {name: 'Curiosidades', queries: ['curiosidades podcast', 'fatos curiosos', 'você sabia curiosidades', 'mistérios não resolvidos', 'curiosidades do mundo'],
+  {name: 'Tecnologia', product_goal: 30, filter: 'tech', queries: ['inteligência artificial podcast', 'mercado de tecnologia', 'celular lançamento review', 'curiosidades tecnologia', 'podcast tecnologia']},
+  {name: 'Curiosidades', product_goal: 15, queries: ['curiosidades podcast', 'fatos curiosos', 'você sabia curiosidades', 'mistérios não resolvidos', 'curiosidades do mundo'],
     keywords: ['curiosidade', 'curiosidades', 'curioso', 'curiosos', 'misterio', 'misterios', 'voce sabia', 'fatos', 'estranho', 'bizarro', 'inexplicavel', 'segredo', 'segredos', 'enigma'],
     hashtags: '#curiosidades #vocesabia #fatos',
     profile: 'Público: geral, 18–45, quer ser surpreendido em poucos segundos.\nTom: "você sabia?", fato concreto logo na 1ª frase, sem enrolação.\nVira corte: fato surpreendente com explicação curta, mistério com reviravolta, número absurdo, história pouco conhecida.\nEvitar: teoria da conspiração apresentada como fato, desinformação sobre saúde, trecho que depende de imagem que não aparece.\nProdutos: livros, kits e objetos citados (só quando aparecem na conversa).'},
-  {name: 'Política', queries: ['política brasileira análise', 'debate político podcast', 'entrevista político', 'notícias política hoje'],
+  {name: 'Política', product_goal: 0, queries: ['política brasileira análise', 'debate político podcast', 'entrevista político', 'notícias política hoje'],
     keywords: ['politica', 'politico', 'politicos', 'governo', 'presidente', 'congresso', 'senado', 'camara', 'deputado', 'deputados', 'senador', 'eleicao', 'eleicoes', 'stf', 'ministro', 'lula', 'bolsonaro', 'esquerda', 'direita'],
     hashtags: '#politica #brasil #noticias',
     profile: 'Público: adultos que acompanham notícia, de todos os lados.\nTom: fala forte e clara com contexto suficiente para entender sozinha; título descreve o que foi dito, sem tomar partido.\nVira corte: argumento bem formulado, embate direto em debate, revelação de bastidor, explicação simples de tema complexo (orçamento, lei, eleição).\nEvitar: frase tirada de contexto que muda o sentido, ataque pessoal sem argumento, acusação sem prova, desinformação.\nProdutos: quase nunca; livros só quando citados.'},
-  {name: 'Esportes', queries: ['futebol podcast', 'resenha futebol', 'entrevista jogador', 'bastidores do futebol', 'mesa redonda futebol'],
+  {name: 'Esportes', product_goal: 25, queries: ['futebol podcast', 'resenha futebol', 'entrevista jogador', 'bastidores do futebol', 'mesa redonda futebol'],
     keywords: ['futebol', 'gol', 'gols', 'jogador', 'jogadores', 'time', 'clube', 'campeonato', 'brasileirao', 'libertadores', 'copa', 'selecao', 'tecnico', 'treinador', 'esporte', 'esportes', 'nba', 'ufc', 'f1', 'flamengo', 'corinthians', 'palmeiras', 'sao paulo'],
     hashtags: '#futebol #esporte #resenha',
     profile: 'Público: torcedores de 16–45, gostam de resenha e bastidor.\nTom: resenha, opinião forte, história contada por quem viveu.\nVira corte: história de vestiário, polêmica de arbitragem, previsão ousada, ex-jogador contando bastidor, comparação de craques.\nEvitar: depender de imagem de jogo (direitos de transmissão), xingamento a torcida, trecho que precisa ver o lance.\nProdutos: chuteiras, camisas, suplementos, equipamentos citados.'},
-  {name: 'Ciência', queries: ['ciência podcast', 'astronomia universo', 'descobertas científicas', 'espaço nasa'],
+  {name: 'Ciência', product_goal: 15, queries: ['ciência podcast', 'astronomia universo', 'descobertas científicas', 'espaço nasa'],
     keywords: ['ciencia', 'cientifico', 'cientifica', 'cientistas', 'universo', 'espaco', 'astronomia', 'nasa', 'planeta', 'planetas', 'estrela', 'galaxia', 'buraco negro', 'fisica', 'biologia', 'evolucao', 'descoberta', 'pesquisa'],
     hashtags: '#ciencia #universo #astronomia',
     profile: 'Público: curiosos de 16–50 sem formação científica.\nTom: deslumbramento com rigor; números e escalas concretas; analogias do dia a dia.\nVira corte: descoberta recente explicada simples, escala absurda do universo, mito científico desmentido, pergunta que todo mundo já fez.\nEvitar: jargão sem explicação, afirmação exagerada sem base, trecho que depende de gráfico.\nProdutos: telescópios, livros de divulgação, kits de experimento (quando citados).'},
-  {name: 'Finanças', queries: ['educação financeira podcast', 'como investir', 'renda extra', 'economia brasileira'],
+  {name: 'Finanças', product_goal: 15, queries: ['educação financeira podcast', 'como investir', 'renda extra', 'economia brasileira'],
     keywords: ['dinheiro', 'financas', 'financeira', 'financeiro', 'investir', 'investimento', 'investimentos', 'renda', 'salario', 'divida', 'dividas', 'economia', 'bolsa', 'acoes', 'tesouro', 'poupanca', 'aposentadoria', 'empreender', 'negocio'],
     hashtags: '#financas #dinheiro #educacaofinanceira',
     profile: 'Público: adultos 22–45 que querem organizar o dinheiro, sem jargão de mercado.\nTom: direto, números concretos em R$, nada de promessa de ficar rico.\nVira corte: erro comum com dinheiro, dica prática aplicável hoje, conta simples que assusta, história de quem quebrou ou virou o jogo.\nEvitar: recomendação de ativo específico, promessa de ganho, pirâmide/apostas, política partidária.\nProdutos: livros de finanças, planners, calculadoras (quando citados).'},
-  {name: 'Saúde', queries: ['saúde podcast médico', 'nutrição emagrecimento', 'treino academia dicas', 'saúde mental podcast'],
+  {name: 'Saúde', product_goal: 30, queries: ['saúde podcast médico', 'nutrição emagrecimento', 'treino academia dicas', 'saúde mental podcast'],
     keywords: ['saude', 'medico', 'medica', 'doenca', 'nutricao', 'nutricionista', 'dieta', 'emagrecer', 'emagrecimento', 'treino', 'academia', 'musculacao', 'sono', 'ansiedade', 'depressao', 'saude mental', 'exercicio', 'alimentacao'],
     hashtags: '#saude #bemestar #dicasdesaude',
     profile: 'Público: adultos 20–55 querendo hábitos melhores.\nTom: especialista falando simples, prático, sem terrorismo.\nVira corte: mito desmentido por profissional, hábito simples com efeito concreto, sinal de alerta que pouca gente conhece, erro comum no treino ou na dieta.\nEvitar: promessa de cura, dose de remédio, recomendação fora do que o profissional disse, conselho perigoso tirado de contexto.\nProdutos: balanças, garrafas, acessórios de treino, livros (quando citados).'},
-  {name: 'Histórias e crimes', queries: ['true crime podcast', 'casos reais', 'histórias inacreditáveis', 'história do brasil'],
+  {name: 'Histórias e crimes', product_goal: 5, queries: ['true crime podcast', 'casos reais', 'histórias inacreditáveis', 'história do brasil'],
     keywords: ['caso', 'casos', 'crime', 'crimes', 'true crime', 'assassinato', 'misterio', 'investigacao', 'policia', 'historia', 'historias', 'real', 'reais', 'sobrevivente', 'golpe', 'desaparecimento'],
     hashtags: '#truecrime #historiasreais #casosreais',
     profile: 'Público: adultos 18–45 que gostam de história bem contada.\nTom: narrativa com suspense; gancho de mistério na 1ª frase, revelação no fim.\nVira corte: virada do caso, detalhe macabro ou inacreditável, depoimento de quem viveu, história curta com começo-meio-fim.\nEvitar: expor vítimas de forma sensacionalista, detalhes gráficos de violência, acusar quem não foi condenado.\nProdutos: livros sobre o caso (quando citados).'},
-  {name: 'Humor', queries: ['podcast humor', 'stand up comedy', 'entrevista engraçada'],
+  {name: 'Humor', product_goal: 5, queries: ['podcast humor', 'stand up comedy', 'entrevista engraçada'],
     keywords: ['humor', 'comedia', 'comediante', 'stand up', 'engracado', 'engracada', 'risada', 'piada', 'piadas', 'zoeira', 'resenha'],
     hashtags: '#humor #comedia #standup',
     profile: 'Público: geral, 16–40.\nTom: deixar a piada respirar; corte termina logo depois da risada, sem explicar.\nVira corte: piada com setup e punchline completos, história engraçada vivida, reação espontânea, improviso.\nEvitar: piada que depende de contexto anterior, humor que humilha grupos, trecho onde o riso é só da plateia sem a piada.\nProdutos: raramente; ingressos/livros quando citados.'},
-  {name: 'Games', queries: ['games podcast', 'lançamento jogos', 'história dos games'],
+  {name: 'Games', product_goal: 35, queries: ['games podcast', 'lançamento jogos', 'história dos games'],
     keywords: ['game', 'games', 'jogo', 'jogos', 'videogame', 'playstation', 'ps5', 'xbox', 'nintendo', 'switch', 'gamer', 'steam', 'console', 'gta', 'minecraft'],
     hashtags: '#games #gamer #videogame',
     profile: 'Público: jogadores de 14–35, casuais e fãs.\nTom: empolgado e opinativo, comparações, nostalgia.\nVira corte: bastidor de desenvolvimento, opinião polêmica sobre jogo famoso, curiosidade de jogo antigo, notícia de lançamento.\nEvitar: depender de gameplay na tela, spoiler sem aviso.\nProdutos: consoles, controles, headsets, jogos citados.'},
@@ -121,7 +122,7 @@ const normName = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/
 const curTheme = () => allThemes().find(t => t.id === (D.sel || [])[0]);
 // manda o tema inteiro de volta (theme_save regrava nome/buscas/filtro/perfil/hashtags)
 const themeBody = (t, over = {}) => ({id: t.id, name: t.name, queries: t.queries, keywords: t.keywords || [],
-  tech_filter: t.filter === 'tech', profile: t.profile || '', hashtags: (t.hashtags || []).join(' '), ...over});
+  tech_filter: t.filter === 'tech', profile: t.profile || '', hashtags: (t.hashtags || []).join(' '), product_goal: t.product_goal ?? null, ...over});
 
 function renderThemes() {
   const d = D.data, ts = d.themes || [], busy = running(d.job), ids = ts.map(t => t.id);
@@ -139,22 +140,80 @@ function renderThemes() {
   const kw = $('#dKw');
   kw.hidden = !t || !D.kwOpen;
   // vídeos do ranking que cada busca trouxe (só se a última busca incluiu este nicho)
-  let hits = null;
+  // qstats (discover.py novo): achou → básico → filtro → ranking; buscas antigas: conta pelo "via" dos cards
+  let hits = null, qs = d.qstats || {};
   if (t && d.items.some(v => (v.themes || []).includes(t.id))) {
     hits = {};
-    for (const v of d.items) if ((v.via || '').startsWith('busca: ')) { const q = v.via.slice(7); hits[q] = (hits[q] || 0) + 1; }
+    if (Object.keys(qs).length) for (const q of t.queries) hits[q] = qs[q] ? qs[q].ranked : 0;
+    else for (const v of d.items) if ((v.via || '').startsWith('busca: ')) { const q = v.via.slice(7); hits[q] = (hits[q] || 0) + 1; }
   }
+  const kwTitle = q => {
+    const st = qs[q];
+    if (st) return `Última busca: achou ${st.found} · ${st.eligible} recentes/longos/com views · filtro de assunto tirou ${st.eligible - st.on_topic} · ${st.ranked} no ranking`
+      + (st.eligible >= 2 && st.eligible - st.on_topic >= st.eligible / 2 ? '\nO filtro barrou metade ou mais: a busca puxa outro assunto, ou faltam palavras no filtro (ajustes avançados).' : '');
+    if (!hits) return 'Ainda não buscou com esta palavra-chave';
+    return hits[q] ? `${hits[q]} ${hits[q] > 1 ? 'vídeos' : 'vídeo'} no ranking da última busca vieram daqui` : 'Nenhum vídeo do ranking da última busca veio daqui: candidata a sair';
+  };
+  const filtHeavy = q => { const st = qs[q]; return st && st.eligible >= 2 && st.eligible - st.on_topic >= st.eligible / 2; };
   if (t && D.kwOpen) kw.innerHTML = `<span class="lbl">Cada palavra-chave vira uma busca no YouTube. Tire ou some termos para afunilar o nicho <b>${esc(t.name)}</b>.${hits ? ' O número = vídeos que ela pôs no ranking da última busca.' : ''}</span>`
-    + t.queries.map((q, i) => `<span class="kw${hits && !hits[q] ? ' zero' : ''}" title="${hits ? (hits[q] ? `${hits[q]} ${hits[q] > 1 ? 'vídeos' : 'vídeo'} no ranking da última busca vieram daqui` : 'Nenhum vídeo do ranking da última busca veio daqui: candidata a sair') : ''}">${esc(q)}${hits ? `<i>${hits[q] || 0}</i>` : ''}<button data-kwdel="${i}" title="Tirar" aria-label="Tirar ${esc(q)}"${dis}>×</button></span>`).join('')
+    + t.queries.map((q, i) => `<span class="kw${hits && !hits[q] ? ' zero' : ''}${filtHeavy(q) ? ' filt' : ''}" title="${esc(kwTitle(q))}">${esc(q)}${hits ? `<i>${hits[q] || 0}${filtHeavy(q) ? ' ⚠' : ''}</i>` : ''}<button data-kwdel="${i}" title="Tirar" aria-label="Tirar ${esc(q)}"${dis}>×</button></span>`).join('')
     + `<input id="dKwIn" placeholder="+ adicionar (Enter)" maxlength="80"${dis}>`
-    + '<button class="linkbtn" id="dThEdit">ajustes avançados</button>';
+    + '<button class="linkbtn" id="dThEdit">ajustes avançados</button>'
+    + (() => { const sg = suggest(t, d.items); return sg.length ? `<div class="kwsug"><span class="lbl">Sugestões dos títulos em alta:</span>${sg.map(x => `<button data-kwadd="${esc(x)}" title="Adicionar como palavra-chave">+ ${esc(x)}</button>`).join('')}</div>` : ''; })();
+  renderAuto();
   const inRun = [...new Set(d.items.flatMap(v => v.themes || []))];  // filtro de resultado: só se a busca tem mais de um tema
   const tf = $('#dTf');
   if (D.f.theme && !inRun.includes(D.f.theme)) D.f.theme = '';
   tf.hidden = inRun.length < 2;
   tf.innerHTML = '<option value="">Todos os nichos</option>' + inRun.map(id => `<option value="${esc(id)}"${id === D.f.theme ? ' selected' : ''}>${esc(themeName(id))}</option>`).join('');
 }
-function pickNiche(id) { D.sel = [id]; store.set('shorts-niche', id); renderThemes(); }
+function pickNiche(id) {
+  D.sel = [id]; store.set('shorts-niche', id); renderThemes();
+  api('/api/themes/select', {id}).catch(() => {});  // vira o padrão do discover.py e da busca diária
+}
+
+// sugestões: pares de palavras que se repetem nos títulos em alta do nicho (≥ 2 vídeos), fora das buscas atuais
+const STOP = new Set('a o as os um uma uns umas de da do das dos e é em no na nos nas por pra para com sem que se ao à aos às ou mas mais menos muito muita como quando onde quem qual porque por que isso isto esse essa este esta ele ela eles elas eu você voce vc nós nos meu minha seu sua já ja não nao sim tem ter foi ser são sao está esta vai vão vao até ate sobre entre todo toda todos tudo nada aqui ali lá la só so então entao pode podcast ep episódio episodio parte live ao vivo cortes corte react'.split(' '));
+function suggest(t, items) {
+  const have = normName(t.queries.join(' ')), chans = new Set(items.map(v => normName(v.channel)));
+  const n = new Map();
+  for (const v of items) {
+    if (!(v.themes || []).includes(t.id)) continue;
+    const w = (v.title || '').toLowerCase().replace(/[^\p{L}\s-]/gu, ' ').split(/\s+/).filter(x => x.length > 1);
+    const seen = new Set();
+    for (let i = 0; i + 1 < w.length; i++) {
+      if (STOP.has(w[i]) || STOP.has(w[i + 1]) || w[i].length < 3 || w[i + 1].length < 3) continue;
+      const bg = w[i] + ' ' + w[i + 1], nb = normName(bg);
+      if (seen.has(nb) || have.includes(nb) || [...chans].some(c => c.includes(nb))) continue;
+      seen.add(nb); n.set(bg, (n.get(bg) || 0) + 1);
+    }
+  }
+  return [...n].filter(([, c]) => c >= 2).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([bg]) => bg);
+}
+
+// busca diária (discover.json → "auto"): a galeria roda sozinha uma vez por dia
+function renderAuto() {
+  const a = (D.data && D.data.auto) || {on: false, hour: 8}, h = $('#dAutoH');
+  $('#dAuto').checked = !!a.on; h.hidden = !a.on;
+  if (!h.options.length) h.innerHTML = Array.from({length: 24}, (_, i) => `<option value="${i}">às ${i}h</option>`).join('');
+  h.value = String(a.hour);
+}
+async function saveAuto(body) {
+  try { D.data.auto = (await api('/api/discover/auto', body)).auto; renderAuto(); toast(D.data.auto.on ? `Busca diária ligada: todo dia a partir das ${D.data.auto.hour}h` : 'Busca diária desligada'); }
+  catch (e) { fail('Não deu para salvar', e); renderAuto(); }
+}
+$('#dAuto').onchange = e => { if (e.target.checked) askNotify(); saveAuto({on: e.target.checked}); };
+$('#dAutoH').onchange = e => saveAuto({hour: +e.target.value});
+
+// busca nova (manual ou diária) com vídeo bem acima do normal do canal: avisa uma vez
+function notifyHot(d) {
+  const last = d.runs[0], seen = store.get('shorts-disc-seen', null);
+  if (!last || last === seen || d.stamp !== last) return;
+  store.set('shorts-disc-seen', last);
+  if (!seen) return;  // primeira vez nesta máquina: só marca
+  const hot = d.items.filter(v => (v.outlier || 0) >= 10 && !v.cuts && !v.hidden);
+  if (hot.length) notify(`${hot.length} ${hot.length > 1 ? 'vídeos bombando' : 'vídeo bombando'} no Descobrir`, hot.slice(0, 2).map(v => `${v.title.slice(0, 50)} (${Math.round(v.outlier)}×)`).join(' · '), true);
+}
 async function saveTheme(body, msg) {
   try {
     const r = await api('/api/themes/save', body);
@@ -168,7 +227,7 @@ $('#dThemes').addEventListener('change', async e => {
   if (v.startsWith('th:')) return pickNiche(v.slice(3));
   if (v === 'new') { renderThemes(); openThemes(); return showThemeForm(null); }
   const p = PRESETS.find(x => x.name === v.slice(4));
-  const r = p && await saveTheme({name: p.name, queries: p.queries, keywords: p.keywords || [], tech_filter: p.filter === 'tech', profile: p.profile || '', hashtags: p.hashtags || ''}, `Nicho ${p.name} criado com ${p.queries.length} palavras-chave`);
+  const r = p && await saveTheme({name: p.name, queries: p.queries, keywords: p.keywords || [], tech_filter: p.filter === 'tech', profile: p.profile || '', hashtags: p.hashtags || '', product_goal: p.product_goal}, `Nicho ${p.name} criado com ${p.queries.length} palavras-chave`);
   if (r) { D.kwOpen = true; pickNiche(r.id); } else renderThemes();
 });
 $('#dThemes').addEventListener('click', e => {
@@ -178,6 +237,8 @@ $('#dThemes').addEventListener('click', e => {
 });
 $('#dKw').addEventListener('click', async e => {
   if (e.target.closest('#dThEdit')) { openThemes(); return showThemeForm(curTheme()); }
+  const add = e.target.closest('[data-kwadd]');
+  if (add && curTheme()) return saveTheme(themeBody(curTheme(), {queries: [...curTheme().queries, add.dataset.kwadd]}), `"${add.dataset.kwadd}" virou palavra-chave`);
   const del = e.target.closest('[data-kwdel]'), t = curTheme(); if (!del || !t) return;
   if (t.queries.length === 1) return toast('Deixe pelo menos uma palavra-chave');
   await saveTheme(themeBody(t, {queries: t.queries.filter((_, i) => i !== +del.dataset.kwdel)}));
@@ -211,6 +272,7 @@ function showThemeForm(t) {
   $('#thTech').checked = !!(t && t.filter === 'tech');
   $('#thP').value = (t && t.profile) || '';
   $('#thH').value = ((t && t.hashtags) || []).join(' ');
+  $('#thG').value = t && t.product_goal != null ? t.product_goal : '';
   const own = new Set(t ? t.channels : []), chs = (D.data && D.data.channels) || [];
   $('#thCh').innerHTML = chs.length ? chs.map(n => `<label><input type="checkbox" value="${esc(n)}"${own.has(n) ? ' checked' : ''}> ${esc(n)}</label>`).join('')
     : '<span class="meta-sub">Nenhum canal com endereço em discover.json.</span>';
@@ -235,6 +297,7 @@ $('#thForm').onsubmit = async e => {
     queries: $('#thQ').value.split('\n').map(x => x.trim()).filter(Boolean),
     keywords: $('#thK').value.split(',').map(x => x.trim()).filter(Boolean),
     tech_filter: $('#thTech').checked, profile: $('#thP').value, hashtags: $('#thH').value,
+    product_goal: $('#thG').value === '' ? null : +$('#thG').value,
     channels: [...$('#thCh').querySelectorAll('input:checked')].map(i => i.value)};
   try {
     const r = await api('/api/themes/save', body);

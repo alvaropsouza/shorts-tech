@@ -100,6 +100,7 @@
       <button class="linkbtn" id="dLog" hidden>ver log</button>
       <button class="linkbtn" id="dCancel" hidden>cancelar</button>
       <span class="dniche" id="dThemes"></span>
+      <label class="autochk" title="A galeria busca sozinha uma vez por dia (no nicho escolhido) e avisa quando aparece vídeo bombando"><input type="checkbox" id="dAuto"> todo dia<select id="dAutoH" aria-label="Hora da busca diária" hidden></select></label>
       <select class="sel" id="dDays" aria-label="Período"><option value="7">últimos 7 dias</option><option value="14">últimos 14 dias</option><option value="30">últimos 30 dias</option></select>
       <button class="btn" id="dRunBtn">Buscar agora</button>
     </div>
@@ -200,6 +201,8 @@
     <textarea class="field" id="thP" placeholder="Público: adultos 25–45 que querem organizar o dinheiro, sem jargão de mercado.&#10;Tom: direto, números concretos em R$, nada de promessa de ficar rico.&#10;Vira corte: erro comum com dinheiro, dica prática, história de quem quebrou ou virou o jogo.&#10;Evitar: recomendação de ativo específico, política partidária.&#10;Produtos: livros de finanças, planners, apps (só quando citados)."></textarea>
     <label class="f" for="thH">Hashtags do canal <small>(entram em todo corte deste tema)</small></label>
     <input class="field" id="thH" placeholder="#financas #dinheiro #educacaofinanceira">
+    <label class="f" for="thG">Meta de cortes de produto <small>(% dos cortes, ao longo do tempo; 0 = canal sem venda; vazio = 30)</small></label>
+    <input class="field" id="thG" type="number" min="0" max="100" step="5" placeholder="30">
     <label class="f">Canais monitorados neste tema <small>(os uploads recentes entram na busca)</small></label>
     <div class="chans" id="thCh"></div>
     <div class="actions"><button type="button" class="btn ghost" id="thBack">Voltar</button><button class="btn go" id="thSave">Salvar nicho</button></div>

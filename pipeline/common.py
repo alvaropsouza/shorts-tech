@@ -249,4 +249,5 @@ def write_video_theme(vid: str, theme: dict) -> None:
     d.mkdir(parents=True, exist_ok=True)
     save_json(d / "theme.json", {"id": theme["id"], "name": theme.get("name", theme["id"]),
                                  "profile": theme.get("profile", ""),
-                                 "hashtags": theme.get("hashtags", [])})
+                                 "hashtags": theme.get("hashtags", []),
+                                 "product_goal": theme.get("product_goal")})

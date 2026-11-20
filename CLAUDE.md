@@ -56,7 +56,13 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
   Canal monitorado pertence aos temas em `"themes"` (sem = 1º tema). `--theme <id>` (repete) ou
   os com `on`; ranking = top N por tema, cada vídeo traz `themes`. Galeria: dropdown de nicho ao lado de "Buscar agora" = 1 tema por busca
   (lembrado no navegador) + nichos prontos (`PRESETS` em discover.js com buscas, filtro `keywords`, `profile` e `hashtags`; viram tema no 1º clique); palavras-chave
-  (= `queries`) em painel recolhível "N palavras-chave" (cada uma mostra quantos vídeos do ranking trouxe, via `via`); "ajustes avançados" abre o form completo (filtro, perfil, canais).
+  (= `queries`) em painel recolhível "N palavras-chave" (cada uma mostra quantos vídeos pôs no ranking e ⚠ se o filtro barrou ≥ metade; sugestões de pares de
+  palavras dos títulos em alta); "ajustes avançados" abre o form completo (filtro, perfil, canais).
+  discover.py grava `work/discover/stats/<data>.json` (por busca: found/eligible/on_topic/ranked) + tabela
+  "Buscas" no .md. `product_goal` por tema (% de cortes produto; padrão 30) → meta do card "publicados" e
+  `theme.json` p/ o /shorts. Busca diária: `discover.json` → `"auto": {"on", "hour"}`, thread da galeria
+  roda 1×/dia nos temas `on` (escolher nicho grava `on` via `/api/themes/select`); busca nova com vídeo
+  ≥ 10× o canal → notificação.
   Perfil do canal por tema (`profile` texto livre + `hashtags`): vídeo ligado a um tema em
   `work/<id>/theme.json` (snapshot; regravado a cada geração) → `/shorts` segue o perfil no lugar
   da seção "Canal" padrão (tech). Galeria escolhe tema no link colado, no Descobrir (tema que achou

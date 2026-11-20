@@ -270,11 +270,15 @@ def main() -> None:
 
     # 1. candidates
     cands: dict[str, dict] = {}
+    qfound: dict[str, int] = {}
     for i, (q, qt) in enumerate(queries.items(), 1):
         found = search(q, days, per_query)
+        qfound[q] = len(found)
         log(f"[busca {i}/{len(queries)}] '{q}': {len(found)} vídeos")
         for c in found:
-            cands.setdefault(c["id"], {**c, "themes": set()})["themes"].update(qt)
+            cd = cands.setdefault(c["id"], {**c, "themes": set()})
+            cd["themes"].update(qt)
+            cd.setdefault("queries", set()).add(q)
     medians: dict[str, float] = {}  # channel url/name -> median views of recent uploads
     for i, ch in enumerate(channels, 1):
         ups = channel_uploads(ch["url"], 15)
@@ -296,6 +300,7 @@ def main() -> None:
             if d:
                 d["via"] = cands[d["id"]].get("via", "")
                 d["_themes"] = cands[d["id"]]["themes"]
+                d["_queries"] = cands[d["id"]].get("queries", set())
                 vids.append(d)
             if n % 10 == 0 or n == len(long_ids):
                 log(f"[detalhes] {n}/{len(long_ids)}")
@@ -311,6 +316,7 @@ def main() -> None:
               and v.get("channel_id") not in bl_ids and v.get("channel_url") not in bl_urls]
     vids = [v for v in recent
             if (v["language"] or "pt").lower().startswith(langs) and v["views"] >= min_views]
+    eligible = vids  # recentes, longos, no idioma, com views: o que o filtro de assunto vai julgar
     for v in vids:  # each theme judges with its own topic filter
         v["themes"] = [t for t in tids if t in v["_themes"] and match[t](v["_topic"])]
     vids = [v for v in vids if v["themes"]]
@@ -348,10 +354,21 @@ def main() -> None:
     # 4. outputs
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M")
+    # rendimento de cada busca: achou → passou no básico → passou no filtro de assunto → no ranking
+    def _n(lst, q, topic=False):
+        return sum(1 for v in lst if q in v["_queries"]
+                   and (not topic or any(t in v["themes"] for t in queries[q])))
+    qstats = {q: {"found": qfound.get(q, 0), "eligible": _n(eligible, q),
+                  "on_topic": _n(eligible, q, True), "ranked": _n(ranked, q, True),
+                  "themes": queries[q]} for q in queries}
+    (OUT_DIR / "stats").mkdir(exist_ok=True)
+    (OUT_DIR / "stats" / f"{stamp}.json").write_text(json.dumps(qstats, ensure_ascii=False, indent=1),
+                                                     encoding="utf-8")
     for v in ranked:
         v.pop("_text", None)
         v.pop("_topic", None)
         v.pop("_themes", None)
+        v.pop("_queries", None)
         v["permission"] = perm.get(v["channel"].strip().lower(), "?")
     (OUT_DIR / f"{stamp}.json").write_text(json.dumps(ranked, ensure_ascii=False, indent=1),
                                            encoding="utf-8")
@@ -372,6 +389,11 @@ def main() -> None:
                   f"{v['like_rate']} | {fmt_ts(v['duration'])} | "
                   f"{', '.join(v['product_hits'][:3]) or '-'} | {'sim' if v['heatmap'] else '-'} | "
                   f"{v['permission']} |")
+    md += ["", "## Buscas", "achou = resultados da busca · básico = recentes, longos, no idioma, com views · "
+           "filtro tirou = barrados pelo filtro de assunto", "",
+           "| Busca | Achou | Básico | Filtro tirou | No ranking |", "|---|---|---|---|---|"]
+    for q, st in qstats.items():
+        md.append(f"| {q} | {st['found']} | {st['eligible']} | {st['eligible'] - st['on_topic']} | {st['ranked']} |")
     out = OUT_DIR / f"{stamp}.md"
     out.write_text("\n".join(md) + "\n", encoding="utf-8")
     log(f"\nPRONTO em {time.time() - t0:.0f}s: {out}")

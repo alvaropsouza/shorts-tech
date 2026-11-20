@@ -29,6 +29,7 @@ import shutil
 import subprocess
 import sys
 import threading
+from datetime import datetime
 import time
 import webbrowser
 from http import HTTPStatus
@@ -928,11 +929,10 @@ def auto_thumbs(vid: str, out_dir: Path, missing: list[str]) -> None:
         pass
 
 
-def discover_run(days=None, themes=None) -> dict:
+def discover_run(days=None, themes=None, title="Buscar vídeos em alta") -> dict:
     cmd = [PY, str(PIPE / "discover.py")]
     if days:
         cmd += ["--days", str(int(days))]
-    title = "Buscar vídeos em alta"
     if themes is not None:
         cfg = _channels_cfg()
         all_t = discover_themes(cfg)
@@ -1406,6 +1406,15 @@ def theme_save(d: dict) -> dict:
     tags = [("#" + h.strip().lstrip("#")) for h in str(d.get("hashtags") or "").replace(",", " ").split() if h.strip("# ")]
     t.update(name=name, queries=queries, keywords=keywords,
              profile=str(d.get("profile") or "").strip(), hashtags=tags)
+    if "product_goal" in d:  # % de cortes de produto que o nicho mira (meta do card "publicados" e do /shorts)
+        g = d.get("product_goal")
+        if g in (None, ""):
+            t.pop("product_goal", None)
+        else:
+            try:
+                t["product_goal"] = max(0, min(100, int(g)))
+            except (TypeError, ValueError):
+                raise ApiError("meta de produto: número de 0 a 100")
     if not t["profile"]:
         t.pop("profile")
     if not tags:
@@ -1460,6 +1469,56 @@ def theme_delete(tid) -> dict:
     return {"ok": True, "themes": themes_data()}
 
 
+def theme_select(tid) -> dict:
+    """The niche picked in the gallery becomes the default (on) one: discover.py and the daily search use it."""
+    cfg = _channels_cfg()
+    themes = discover_themes(cfg)
+    if not any(t["id"] == tid for t in themes):
+        raise ApiError("tema não encontrado")
+    for t in themes:
+        t["on"] = t["id"] == tid
+    cfg["themes"] = themes
+    cfg.pop("queries", None)
+    _save_cfg(cfg)
+    return {"ok": True}
+
+
+AUTO_DEFAULT = {"on": False, "hour": 8}
+
+
+def discover_auto(d: dict) -> dict:
+    """Daily search: discover.json "auto" = {"on", "hour"}; runs once a day after that hour."""
+    cfg = _channels_cfg()
+    auto = {**AUTO_DEFAULT, **(cfg.get("auto") or {})}
+    if "on" in d:
+        auto["on"] = bool(d["on"])
+    if d.get("hour") is not None:
+        auto["hour"] = max(0, min(23, int(d["hour"])))
+    cfg["auto"] = auto
+    _save_cfg(cfg)
+    return {"ok": True, "auto": auto}
+
+
+def _auto_discover_loop() -> None:
+    """Every 10 min: if the daily search is on, past its hour, and nothing ran today, run it."""
+    while True:
+        time.sleep(600)
+        try:
+            auto = {**AUTO_DEFAULT, **(_channels_cfg().get("auto") or {})}
+            now = datetime.now()
+            if not auto["on"] or now.hour < auto["hour"]:
+                continue
+            today = now.strftime("%Y-%m-%d")
+            if any(p.stem.startswith(today) for p in DISCOVER_DIR.glob("*.json")):
+                continue
+            j = JOBS.get("discover")
+            if j and (j.status in ("queued", "running", "waiting") or (j.ended and time.time() - j.ended < 3 * 3600)):
+                continue  # rodando, ou falhou há pouco (não insistir de 10 em 10 min)
+            discover_run(title="Busca diária automática")
+        except Exception as e:  # nunca derrubar a galeria por causa disso
+            print(f"busca diária: {e}", flush=True)
+
+
 def discover_data(run=None) -> dict:
     runs = sorted((p.stem for p in DISCOVER_DIR.glob("*.json") if p.name != HIDDEN.name), reverse=True)
     stamp = run if run in runs else (runs[0] if runs else None)
@@ -1487,6 +1546,8 @@ def discover_data(run=None) -> dict:
     d = JOBS.get("discover")
     return {"health": health(), "prepared": prepared_sources(), "blocked": [c.get("name") for c in blocked], "runs": runs, "stamp": stamp, "items": items, "job": d.summary(tail=1) if d else None,
             "days": cfg.get("days", 14), "themes": themes,
+            "qstats": _load(DISCOVER_DIR / "stats" / f"{stamp}.json", {}) if stamp else {},
+            "auto": {**AUTO_DEFAULT, **(cfg.get("auto") or {})},
             "channels": sorted(c["name"] for c in _monitorable(cfg) if c.get("name"))}
 
 
@@ -1680,6 +1741,8 @@ POST_ROUTES = {
     "/api/discover/run": lambda d: discover_run(d.get("days"), d.get("themes")),
     "/api/themes/save": theme_save,
     "/api/themes/delete": lambda d: theme_delete(d["id"]),
+    "/api/themes/select": lambda d: theme_select(d["id"]),
+    "/api/discover/auto": discover_auto,
     "/api/discover/hide": lambda d: discover_hide(d["id"], d.get("hidden", True)),
     "/api/permission": lambda d: set_permission(d["channel"], d["permission"], d.get("url")),
     "/api/thumbs": lambda d: thumbs_run(d["source"], d.get("clip")),
@@ -1828,6 +1891,7 @@ def main() -> None:
         threading.Timer(0.6, webbrowser.open, args=[url]).start()
     if not a.no_reload:
         threading.Thread(target=_watch_code, daemon=True).start()
+    threading.Thread(target=_auto_discover_loop, daemon=True).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

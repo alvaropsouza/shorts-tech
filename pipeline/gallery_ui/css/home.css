@@ -52,6 +52,13 @@ button.stat:disabled{cursor:default}
 .kw{display:inline-flex;align-items:center;background:var(--sunk);border-radius:99px;padding:2px 2px 2px 10px;font-size:12px;color:var(--ink-2)}
 .kw i{font-style:normal;font-size:11px;font-weight:700;color:var(--ink-3);margin-left:6px;font-variant-numeric:tabular-nums}
 .kw.zero{opacity:.6}
+.kw.filt i{color:var(--red)}
+.kwsug{display:flex;flex-wrap:wrap;gap:6px;align-items:center;width:100%;padding-top:4px}
+.kwsug .lbl{width:auto}
+.kwsug button{border:1px dashed var(--line-2);background:none;border-radius:99px;padding:2px 10px;font-size:12px;color:var(--ink-2)}
+.kwsug button:hover{border-color:var(--ink-2);color:var(--ink)}
+.autochk{display:inline-flex;align-items:center;gap:5px;font-size:13px;color:var(--ink-2);white-space:nowrap}
+.autochk select{font-size:12px;border:1px solid var(--line-2);border-radius:4px;background:var(--surface);color:var(--ink);padding:1px 2px;margin-left:2px}
 .kw button{background:none;border:0;padding:0 6px;font-size:14px;line-height:1;color:var(--ink-3)}
 .kw button:hover{color:var(--red)}
 .dkw input{border:1px dashed var(--line-2);background:none;border-radius:99px;padding:3px 10px;font-size:12px;width:200px;color:var(--ink)}
