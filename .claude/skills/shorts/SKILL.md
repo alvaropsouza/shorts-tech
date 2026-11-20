@@ -185,7 +185,8 @@ Idioma de título/descrição/hook = idioma do vídeo (PT-BR por padrão).
   faixa no catálogo:
   `Música: "<faixa>" — Kevin MacLeod (incompetech.com). Licença CC BY 4.0: http://creativecommons.org/licenses/by/4.0/`.
   Nunca use música famosa/protegida (Content ID tira a monetização). Nível já calibrado
-  (~18 dB abaixo da voz); `--music-lufs` ajusta, `--no-music` desliga.
+  (~16 dB abaixo da voz, `--music-lufs -24`); `--music-lufs` ajusta, `--no-music` desliga.
+  Por corte: `"music_lufs"` no clips.json (mais negativo = mais baixo).
 
 ### 6. Renderizar
 ```

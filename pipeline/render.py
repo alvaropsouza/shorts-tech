@@ -890,7 +890,8 @@ def mix_music(voice_wav: Path, music: Path, out_wav: Path, duration: float,
         f"afade=t=in:d=1.5,afade=t=out:st={duration - fo:.3f}:d={fo:.3f}[m];"
         "[0:a]asplit=2[v][sc];"
         # gentle duck while the voice is present, recover in pauses. Calibrated: bed at
-        # -20 LUFS ends ~-26.5 LUFS under speech (~12 dB below the -14 LUFS voice).
+        # -20 LUFS ends ~-26.5 LUFS under speech (~12 dB below the -14 LUFS voice): too loud
+        # (user, 2026-11-20). Default -24 → ~-30.5 (~16 dB below).
         # -24/ratio 3 gave ~-32 (18 dB below): inaudible on phone speakers.
         # threshold 0.02/ratio 6 crushed it to ~-45 LUFS — don't go back.
         "[m][sc]sidechaincompress=threshold=0.05:ratio=2:attack=15:release=450:makeup=1[md];"
@@ -1080,9 +1081,9 @@ def main() -> None:
     ap.add_argument("--no-captions", action="store_true")
     ap.add_argument("--no-music", action="store_true", help="ignora o campo 'music' dos cortes")
     ap.add_argument("--no-thumbs", action="store_true", help="não escolhe os quadros de capa")
-    ap.add_argument("--music-lufs", type=float, default=-20,
+    ap.add_argument("--music-lufs", type=float, default=-24,
                     help="volume base da trilha antes do ducking (LUFS; voz fica em -14). "
-                         "-20 → ~12 dB abaixo da voz na fala. Mais negativo = mais baixo")
+                         "-24 → ~16 dB abaixo da voz na fala (-20 = ~12 dB). Mais negativo = mais baixo")
     a = ap.parse_args()
 
     ensure_assets()
