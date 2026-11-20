@@ -39,6 +39,9 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
   dontAsk`, só Read/Write/Edit/Glob/Grep/Skill + Bash do `.venv/Scripts/python.exe`); log humanizado,
   relatório em `work/<id>/shorts_report.md`. "Preparar e cortar" encadeia prepare → shorts. Campo de link
   na tela inicial aceita qualquer URL do YouTube. Fila `gpu` = shorts + render (um por vez).
+  Modo eco (padrão; env `SHORTS_ECO=0` desliga): tarefas em prioridade baixa (BELOW_NORMAL, filhos herdam),
+  `SHORTS_THREADS` = metade dos núcleos (ffmpeg `-threads`, cv2, Whisper CPU, OMP) e preparo/capas/gpu
+  nunca rodam juntos. `common.load_audio` lê em fluxo (antes segurava o áudio 2× na memória).
   Editor de trechos (tecla E, tela cheia): linha do tempo, transcrição clicável (ouvir/começar/terminar/novo
   trecho), reordenar e tirar trechos, prévia da edição na ordem, começo/fim palavra a palavra, ouve no
   source.mp4 (`/source/<id>`), grava clips.json (backup `.bak`) e roda `render.py --only N`; corte volta a

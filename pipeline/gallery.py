@@ -405,6 +405,11 @@ DISCOVER_CFG = ROOT / "discover.json"
 HIDDEN = DISCOVER_DIR / "hidden.json"
 VID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+# Modo eco (padrão; SHORTS_ECO=0 desliga): tarefas em prioridade baixa (o Windows dá a vez para
+# o que você está usando; ffmpeg/claude herdam), metade dos núcleos e uma tarefa pesada por vez.
+ECO = os.environ.get("SHORTS_ECO", "1") != "0"
+ECO_THREADS = max(1, (os.cpu_count() or 4) // 2)
+JOB_FLAGS = NO_WINDOW | (getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0) if ECO else 0)
 
 
 class Job:
@@ -437,17 +442,20 @@ class Job:
         if self.attempt > 1:
             self.lines.append(f"— nova tentativa ({self.attempt}/{MAX_TRIES}) —")
         env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
+        if ECO:
+            n = str(ECO_THREADS)
+            env.update(SHORTS_THREADS=n, OMP_NUM_THREADS=n, OPENBLAS_NUM_THREADS=n, MKL_NUM_THREADS=n)
         if self.logfile:  # output goes to a file: the process survives a gallery restart and can be re-attached
             self.logfile.parent.mkdir(parents=True, exist_ok=True)
             with open(self.logfile, "wb") as fh:
                 self.proc = subprocess.Popen(self.cmd, cwd=ROOT, env=env, stdout=fh,
                                              stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                             creationflags=NO_WINDOW)
+                                             creationflags=JOB_FLAGS)
             target = self._tail
         else:
             self.proc = subprocess.Popen(self.cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE,
                                          stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                         creationflags=NO_WINDOW)
+                                         creationflags=JOB_FLAGS)
             target = self._read
         self.pid = self.proc.pid
         self.status, self.started = "running", time.time()
@@ -839,7 +847,9 @@ SERIAL = ("prepare", "thumbs", "gpu")  # uma tarefa de cada fila por vez (GPU / 
 def _next_prepare() -> None:
     with JOBS_LOCK:
         for group in SERIAL:
-            if any(j.group == group and j.status == "running" for j in JOBS.values()):
+            # eco: preparo, capas e GPU não rodam juntos (somados estouravam a memória)
+            busy = SERIAL if ECO else (group,)
+            if any(j.group in busy and j.status == "running" for j in JOBS.values()):
                 continue
             nxt = next((j for j in JOBS.values() if j.group == group and j.status == "queued"), None)
             if nxt:

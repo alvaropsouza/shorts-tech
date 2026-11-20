@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (BOT_CHECK, BOT_HELP, WORK, fmt_ts, load_audio, load_json, save_json,  # noqa: E402
+from common import (BOT_CHECK, BOT_HELP, WORK, cpu_threads, fmt_ts, load_audio, load_json, save_json,  # noqa: E402
                     setup_cuda_dlls, ydl_auth)
 
 # hf_xet stalled at 0 bytes on this Windows box; plain HTTP download works.
@@ -220,7 +220,8 @@ def transcribe(wd: Path, lang: str | None, model_name: str) -> list[dict]:
 
     def _run(device: str, compute: str):
         print(f"[transcribe] modelo={model_name} device={device} compute={compute}")
-        model = WhisperModel(model_name, device=device, compute_type=compute)
+        model = WhisperModel(model_name, device=device, compute_type=compute,
+                             cpu_threads=cpu_threads())
         segments, info = model.transcribe(
             load_audio(wd / "source.mp4"), language=lang, word_timestamps=True,
             vad_filter=True, vad_parameters={"min_silence_duration_ms": 400},

@@ -32,7 +32,11 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import (FACE_MODEL, FACE_MODEL_URL, FONTS, OUT_FPS, OUT_H, OUT_W, OUTPUT, ROOT,  # noqa: E402
-                    ffmpeg_bin, fmt_ts, load_json, save_json, video_encoder_args, video_size)
+                    cpu_threads, ff_threads, ffmpeg_bin, fmt_ts, load_json, save_json,
+                    video_encoder_args, video_size)
+
+if cpu_threads():  # eco mode (gallery): leave cores for the rest of the machine
+    cv2.setNumThreads(cpu_threads())
 
 SAMPLE_FPS = 6          # face analysis rate
 ANALYSIS_W = 640        # face analysis width
@@ -220,8 +224,8 @@ def ensure_assets() -> None:
 
 
 def decode_frames(src: Path, start: float, dur: float, fps: float, w: int, h: int):
-    cmd = [ffmpeg_bin(), "-v", "error", "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(src),
-           "-an", "-vf", f"fps={fps},scale={w}:{h}:flags=lanczos", "-f", "rawvideo",
+    cmd = [ffmpeg_bin(), "-v", "error", *ff_threads(), "-ss", f"{start:.3f}", "-t", f"{dur:.3f}",
+           "-i", str(src), "-an", "-vf", f"fps={fps},scale={w}:{h}:flags=lanczos", "-f", "rawvideo",
            "-pix_fmt", "bgr24", "-"]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     size = w * h * 3

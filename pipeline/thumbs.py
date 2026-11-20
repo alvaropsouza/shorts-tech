@@ -42,7 +42,7 @@ import numpy as np  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import (HAND_MODEL, HAND_MODEL_URL, LANDMARK_MODEL, LANDMARK_MODEL_URL, OUT_H,  # noqa: E402
-                    OUTPUT, ffmpeg_bin, fmt_ts, load_json, save_json)
+                    OUTPUT, ff_threads, ffmpeg_bin, fmt_ts, load_json, save_json)
 
 FPS = 6                   # frames analysed per second
 AW, AH = 432, 768         # analysis size (9:16)
@@ -98,7 +98,7 @@ def make_landmarker():
 
 
 def frames(src: Path):
-    cmd = [ffmpeg_bin(), "-v", "error", "-i", str(src), "-an",
+    cmd = [ffmpeg_bin(), "-v", "error", *ff_threads(), "-i", str(src), "-an",
            "-vf", f"fps={FPS},scale={AW}:{AH}:flags=area", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     size = AW * AH * 3

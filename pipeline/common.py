@@ -120,6 +120,21 @@ def setup_cuda_dlls() -> None:
         os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
 
 
+def cpu_threads() -> int:
+    """Threads the heavy steps may use: SHORTS_THREADS (the gallery sets half the cores in
+    eco mode, so the machine stays usable); 0 = no cap (library default)."""
+    try:
+        return max(0, int(os.environ.get("SHORTS_THREADS", "0")))
+    except ValueError:
+        return 0
+
+
+def ff_threads() -> list[str]:
+    """ffmpeg args capping decode/filter threads (put before -i), empty without a cap."""
+    n = cpu_threads()
+    return ["-threads", str(n), "-filter_threads", str(n)] if n else []
+
+
 def ffmpeg_bin() -> str:
     exe = shutil.which("ffmpeg")
     if not exe:
@@ -151,11 +166,18 @@ def load_audio(path: Path, sr: int = 16000):
     """Decode audio to mono float32 via ffmpeg (avoids PyAV API breakage)."""
     import numpy as np
 
-    raw = subprocess.run(
-        [ffmpeg_bin(), "-v", "error", "-i", str(path), "-vn", "-ac", "1", "-ar", str(sr),
-         "-f", "f32le", "-"], check=True, capture_output=True,
-    ).stdout
-    return np.frombuffer(raw, np.float32).copy()
+    # Streamed into one growing buffer: capture_output + copy held the audio twice
+    # (a 4 h podcast at 16 kHz is ~0.9 GB of float32).
+    p = subprocess.Popen(
+        [ffmpeg_bin(), "-v", "error", *ff_threads(), "-i", str(path), "-vn", "-ac", "1",
+         "-ar", str(sr), "-f", "f32le", "-"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    buf = bytearray()
+    while chunk := p.stdout.read(1 << 22):
+        buf += chunk
+    err = p.stderr.read()
+    if p.wait():
+        raise subprocess.CalledProcessError(p.returncode, "ffmpeg", stderr=err)
+    return np.frombuffer(buf[: len(buf) // 4 * 4], np.float32)
 
 
 _ENCODER: list[str] | None = None
