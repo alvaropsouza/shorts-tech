@@ -70,33 +70,84 @@ function renderDisc() {
   line.title = line.textContent;
   $$('.chip[data-df]').forEach(b => b.setAttribute('aria-pressed', String(!!D.f[b.dataset.df])));
   const list = discVisible(), grid = $('#dGrid');
-  if (!d.items.length) { grid.innerHTML = '<p class="empty-note">Nenhuma busca feita ainda. Clique em <b>Buscar agora</b>: leva uns minutos (procura nas buscas e canais dos temas marcados).</p>'; return; }
+  if (!d.items.length) { grid.innerHTML = '<p class="empty-note">Nenhuma busca feita ainda. Clique em <b>Buscar agora</b>: leva uns minutos (procura pelas palavras-chave e canais do nicho escolhido).</p>'; return; }
   if (!list.length) { grid.innerHTML = '<p class="empty-note">Nenhum vídeo com esses filtros.</p>'; return; }
   grid.innerHTML = list.map(v => card(v, d.items.indexOf(v) + 1)).join('');
 }
 
+/* ---------- nicho: um por busca; palavras-chave = buscas no YouTube do tema ---------- */
+// nichos prontos: viram tema (discover.json) no 1º clique
+const PRESETS = [
+  {name: 'Tecnologia', filter: 'tech', queries: ['inteligência artificial podcast', 'mercado de tecnologia', 'celular lançamento review', 'curiosidades tecnologia', 'podcast tecnologia']},
+  {name: 'Curiosidades', queries: ['curiosidades podcast', 'fatos curiosos', 'você sabia curiosidades', 'mistérios não resolvidos', 'curiosidades do mundo']},
+  {name: 'Política', queries: ['política brasileira análise', 'debate político podcast', 'entrevista político', 'notícias política hoje']},
+  {name: 'Esportes', queries: ['futebol podcast', 'resenha futebol', 'entrevista jogador', 'bastidores do futebol', 'mesa redonda futebol']},
+  {name: 'Ciência', queries: ['ciência podcast', 'astronomia universo', 'descobertas científicas', 'espaço nasa']},
+  {name: 'Finanças', queries: ['educação financeira podcast', 'como investir', 'renda extra', 'economia brasileira']},
+  {name: 'Saúde', queries: ['saúde podcast médico', 'nutrição emagrecimento', 'treino academia dicas', 'saúde mental podcast']},
+  {name: 'Histórias e crimes', queries: ['true crime podcast', 'casos reais', 'histórias inacreditáveis', 'história do brasil']},
+  {name: 'Humor', queries: ['podcast humor', 'stand up comedy', 'entrevista engraçada']},
+  {name: 'Games', queries: ['games podcast', 'lançamento jogos', 'história dos games']},
+];
+const normName = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const curTheme = () => allThemes().find(t => t.id === (D.sel || [])[0]);
+// manda o tema inteiro de volta (theme_save regrava nome/buscas/filtro/perfil/hashtags)
+const themeBody = (t, over = {}) => ({id: t.id, name: t.name, queries: t.queries, keywords: t.keywords || [],
+  tech_filter: t.filter === 'tech', profile: t.profile || '', hashtags: (t.hashtags || []).join(' '), ...over});
+
 function renderThemes() {
   const d = D.data, ts = d.themes || [], busy = running(d.job), ids = ts.map(t => t.id);
-  if (!D.sel) D.sel = ts.filter(t => t.on).map(t => t.id);
-  D.sel = D.sel.filter(id => ids.includes(id));
+  if (!D.sel) { const saved = store.get('shorts-niche', null); D.sel = saved ? [saved] : ts.filter(t => t.on).map(t => t.id).slice(0, 1); }
+  D.sel = D.sel.filter(id => ids.includes(id)).slice(0, 1);
   if (!D.sel.length && ts.length) D.sel = [ts[0].id];
-  $('#dThemes').innerHTML = '<span class="lbl">Buscar em:</span>' + ts.map(t =>
-    `<button class="chip theme" data-th="${esc(t.id)}" aria-pressed="${D.sel.includes(t.id)}"${busy ? ' disabled' : ''}
-      title="${esc(t.queries.length + ' buscas' + (t.channels.length ? ' · ' + t.channels.length + ' canais' : '') + ': ' + t.queries.join(', '))}">${esc(t.name)}</button>`).join('')
-    + '<button class="linkbtn" id="dThEdit">editar temas</button>';
+  const have = new Set(ts.map(t => normName(t.name)));
+  const extra = PRESETS.filter(p => !have.has(normName(p.name)));
+  const dis = busy ? ' disabled' : '';
+  $('#dThemes').innerHTML = '<span class="lbl">Seu nicho:</span>'
+    + ts.map(t => `<button class="chip theme" data-th="${esc(t.id)}" aria-pressed="${D.sel.includes(t.id)}"${dis}>${esc(t.name)}</button>`).join('')
+    + extra.map(p => `<button class="chip preset" data-pre="${esc(p.name)}" title="Criar o nicho ${esc(p.name)} com buscas prontas"${dis}>${esc(p.name)}</button>`).join('')
+    + `<button class="chip preset" data-pre=""${dis}>+ outro</button>`;
+  const t = curTheme(), kw = $('#dKw');
+  kw.hidden = !t;
+  if (t) kw.innerHTML = `<span class="lbl">Palavras-chave de <b>${esc(t.name)}</b>: cada uma vira uma busca no YouTube. Afunile tirando ou somando termos.</span>`
+    + t.queries.map((q, i) => `<span class="kw">${esc(q)}<button data-kwdel="${i}" title="Tirar" aria-label="Tirar ${esc(q)}"${dis}>×</button></span>`).join('')
+    + `<input id="dKwIn" placeholder="+ palavra-chave (Enter)" maxlength="80"${dis}>`
+    + '<button class="linkbtn" id="dThEdit">ajustes avançados</button>';
   const inRun = [...new Set(d.items.flatMap(v => v.themes || []))];  // filtro de resultado: só se a busca tem mais de um tema
   const tf = $('#dTf');
   if (D.f.theme && !inRun.includes(D.f.theme)) D.f.theme = '';
   tf.hidden = inRun.length < 2;
-  tf.innerHTML = '<option value="">Todos os temas</option>' + inRun.map(id => `<option value="${esc(id)}"${id === D.f.theme ? ' selected' : ''}>${esc(themeName(id))}</option>`).join('');
+  tf.innerHTML = '<option value="">Todos os nichos</option>' + inRun.map(id => `<option value="${esc(id)}"${id === D.f.theme ? ' selected' : ''}>${esc(themeName(id))}</option>`).join('');
 }
-$('#dThemes').addEventListener('click', e => {
-  if (e.target.closest('#dThEdit')) return openThemes();
-  const b = e.target.closest('[data-th]'); if (!b) return;
-  const id = b.dataset.th;
-  if (D.sel.includes(id)) { if (D.sel.length === 1) return toast('Escolha pelo menos um tema'); D.sel = D.sel.filter(x => x !== id); }
-  else D.sel.push(id);
-  renderThemes();
+function pickNiche(id) { D.sel = [id]; store.set('shorts-niche', id); renderThemes(); }
+async function saveTheme(body, msg) {
+  try {
+    const r = await api('/api/themes/save', body);
+    D.data.themes = r.themes; if (msg) toast(msg);
+    renderThemes(); renderHome(); return r;
+  } catch (err) { fail('Não deu para salvar', err); }
+}
+$('#dThemes').addEventListener('click', async e => {
+  const b = e.target.closest('[data-th]'), pre = e.target.closest('[data-pre]');
+  if (b) return pickNiche(b.dataset.th);
+  if (!pre) return;
+  const p = PRESETS.find(x => x.name === pre.dataset.pre);
+  if (!p) { openThemes(); return showThemeForm(null); }
+  const r = await saveTheme({name: p.name, queries: p.queries, keywords: [], tech_filter: p.filter === 'tech'}, `Nicho ${p.name} criado: ajuste as palavras-chave`);
+  if (r) { pickNiche(r.id); $('#dKwIn') && $('#dKwIn').focus(); }
+});
+$('#dKw').addEventListener('click', async e => {
+  if (e.target.closest('#dThEdit')) { openThemes(); return showThemeForm(curTheme()); }
+  const del = e.target.closest('[data-kwdel]'), t = curTheme(); if (!del || !t) return;
+  if (t.queries.length === 1) return toast('Deixe pelo menos uma palavra-chave');
+  await saveTheme(themeBody(t, {queries: t.queries.filter((_, i) => i !== +del.dataset.kwdel)}));
+});
+$('#dKw').addEventListener('keydown', async e => {
+  if (e.target.id !== 'dKwIn' || e.key !== 'Enter') return;
+  const q = e.target.value.trim(), t = curTheme(); if (!q || !t) return;
+  if (t.queries.some(x => normName(x) === normName(q))) { e.target.value = ''; return toast('Essa já está na lista'); }
+  await saveTheme(themeBody(t, {queries: [...t.queries, q]}));
+  $('#dKwIn').focus();
 });
 const saveF = () => store.set('shorts-disc-f', D.f);
 $('#dTf').onchange = e => { D.f.theme = e.target.value; saveF(); renderDisc(); };
@@ -106,13 +157,13 @@ const TH = {edit: null};
 function openThemes() { showThemeList(); if (!$('#themeDlg').open) $('#themeDlg').showModal(); }
 function showThemeList() {
   const ts = allThemes();
-  $('#thTitle').textContent = 'Temas de busca'; $('#thList').hidden = false; $('#thForm').hidden = true;
+  $('#thTitle').textContent = 'Nichos'; $('#thList').hidden = false; $('#thForm').hidden = true;
   $('#thItems').innerHTML = ts.map(t => `<li><div class="info"><b>${esc(t.name)}</b><span>${t.queries.length} buscas · ${t.keywords.length ? 'filtro: ' + esc(t.keywords.slice(0, 4).join(', ')) + (t.keywords.length > 4 ? '…' : '') : t.filter === 'tech' ? 'filtro embutido de tecnologia' : 'sem filtro'}${t.channels.length ? ' · ' + t.channels.length + ' canais' : ''} · ${t.profile ? 'com perfil' : 'perfil padrão'}</span></div>
     <button class="btn ghost sm" data-te="${esc(t.id)}">Editar</button>${ts.length > 1 ? `<button class="linkbtn" data-td="${esc(t.id)}">apagar</button>` : ''}</li>`).join('');
 }
 function showThemeForm(t) {
   TH.edit = t ? t.id : null;
-  $('#thTitle').textContent = t ? 'Editar tema' : 'Novo tema';
+  $('#thTitle').textContent = t ? 'Editar nicho' : 'Novo nicho';
   $('#thList').hidden = true; $('#thForm').hidden = false;
   $('#thName').value = t ? t.name : '';
   $('#thQ').value = t ? t.queries.join('\n') : '';
@@ -148,9 +199,8 @@ $('#thForm').onsubmit = async e => {
   try {
     const r = await api('/api/themes/save', body);
     D.data.themes = r.themes;
-    if (!TH.edit && D.sel && !D.sel.includes(r.id)) D.sel.push(r.id);
-    toast(TH.edit ? 'Tema salvo' : 'Tema criado e marcado para a próxima busca');
-    renderThemes(); renderHome(); showThemeList();
+    toast(TH.edit ? 'Nicho salvo' : 'Nicho criado');
+    renderHome(); if (TH.edit) { renderThemes(); showThemeList(); } else { pickNiche(r.id); $('#themeDlg').close(); }
   } catch (err) { fail('Não deu para salvar', err); }
 };
 

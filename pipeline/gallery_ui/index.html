@@ -103,7 +103,8 @@
       <button class="btn" id="dRunBtn">Buscar agora</button>
     </div>
   </div>
-  <div class="dthemes" id="dThemes" role="group" aria-label="Temas da busca"></div>
+  <div class="dthemes" id="dThemes" role="group" aria-label="Seu nicho"></div>
+  <div class="dkw" id="dKw" hidden></div>
   <div class="dfilters" role="group" aria-label="Filtros">
     <select class="sel" id="dTf" aria-label="Mostrar tema" hidden></select>
     <button class="chip" data-df="hideCut" aria-pressed="false">Esconder já cortados</button>
@@ -181,16 +182,16 @@
 </dialog>
 
 <dialog id="themeDlg">
-  <h2 id="thTitle">Temas de busca</h2>
+  <h2 id="thTitle">Nichos</h2>
   <div id="thList">
-    <p class="meta-sub">Cada tema tem suas próprias buscas no YouTube e seu filtro de assunto. Use um tema por canal ou nicho e escolha quais buscar no Descobrir.</p>
+    <p class="meta-sub">Cada nicho tem suas palavras-chave (buscas no YouTube), filtro de assunto e perfil de corte.</p>
     <ul class="titems" id="thItems"></ul>
-    <div class="actions"><button class="btn ghost" id="thNew">Novo tema</button><form method="dialog"><button class="btn">Fechar</button></form></div>
+    <div class="actions"><button class="btn ghost" id="thNew">Novo nicho</button><form method="dialog"><button class="btn">Fechar</button></form></div>
   </div>
   <form id="thForm" hidden>
     <label class="f" for="thName">Nome</label>
     <input class="field" id="thName" maxlength="60" placeholder="ex.: Finanças pessoais" required>
-    <label class="f" for="thQ">Buscas no YouTube <small>(uma por linha)</small></label>
+    <label class="f" for="thQ">Palavras-chave <small>(uma por linha; cada uma vira uma busca no YouTube)</small></label>
     <textarea class="field" id="thQ" placeholder="educação financeira podcast&#10;como investir&#10;renda extra"></textarea>
     <label class="f" for="thK">Palavras do assunto <small>(separadas por vírgula; o vídeo precisa citar uma no título, tags ou descrição; vazio = sem filtro)</small></label>
     <input class="field" id="thK" placeholder="investimento, dinheiro, finanças, bolsa">
@@ -201,7 +202,7 @@
     <input class="field" id="thH" placeholder="#financas #dinheiro #educacaofinanceira">
     <label class="f">Canais monitorados neste tema <small>(os uploads recentes entram na busca)</small></label>
     <div class="chans" id="thCh"></div>
-    <div class="actions"><button type="button" class="btn ghost" id="thBack">Voltar</button><button class="btn go" id="thSave">Salvar tema</button></div>
+    <div class="actions"><button type="button" class="btn ghost" id="thBack">Voltar</button><button class="btn go" id="thSave">Salvar nicho</button></div>
   </form>
 </dialog>
 
