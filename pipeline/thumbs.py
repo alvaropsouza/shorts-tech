@@ -13,6 +13,10 @@ How a frame is judged (MediaPipe Face Landmarker: 478 landmarks + 52 blendshapes
                                   face not sinking into the caption band, not right at a cut
   * stability                     the neighbours (±1/6 s) must be good too: you will drag a
                                   slider in the app, a one-frame wonder is impossible to hit
+  * hands                         hand over mouth/eyes/face (MediaPipe Hand Landmarker). The
+                                  slowest model (~2x the face one), so it only runs on the
+                                  finalists: the best-scored frames and their neighbours, until
+                                  every pick has been checked (hands only ever lower a score).
 Picks are spread in time and, when possible, show different expressions.
 
 Writes output/<id>/capas/<NN>_<k>.jpg and output/<id>/thumbs.json:
@@ -92,7 +96,7 @@ def make_landmarker():
         output_face_blendshapes=True, output_facial_transformation_matrixes=True)
     hopts = vision.HandLandmarkerOptions(
         base_options=BaseOptions(model_asset_path=str(HAND_MODEL)),
-        running_mode=vision.RunningMode.VIDEO, num_hands=4,
+        running_mode=vision.RunningMode.IMAGE, num_hands=4,
         min_hand_detection_confidence=0.4, min_tracking_confidence=0.4)
     return mp, vision.FaceLandmarker.create_from_options(opts), vision.HandLandmarker.create_from_options(hopts)
 
@@ -127,7 +131,7 @@ MOUTH = (61, 291, 0, 17, 13, 14)
 EYES = (33, 133, 159, 145, 263, 362, 386, 374)
 
 
-def measure(mp, lm, hands, t: float, rgb: np.ndarray, prev_small: np.ndarray | None) -> dict:
+def measure(mp, lm, t: float, rgb: np.ndarray, prev_small: np.ndarray | None) -> dict:
     gray = cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
     small = cv2.resize(gray, (54, 96), interpolation=cv2.INTER_AREA).astype(np.float32)
     m = {"t": t, "small": small, "face": None,
@@ -137,7 +141,6 @@ def measure(mp, lm, hands, t: float, rgb: np.ndarray, prev_small: np.ndarray | N
          "color": float(cv2.cvtColor(rgb, cv2.COLOR_RGB2HSV)[..., 1].mean())}
     image = mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb))
     r = lm.detect_for_video(image, int(round(t * 1000)))
-    hr = hands.detect_for_video(image, int(round(t * 1000)))
     if not r.face_landmarks:
         return m
     # main face = biggest one
@@ -160,12 +163,9 @@ def measure(mp, lm, hands, t: float, rgb: np.ndarray, prev_small: np.ndarray | N
         return m
     avg = lambda a, b: (bs[a] + bs[b]) / 2  # noqa: E731
     pts = r.face_landmarks[best]
-    mouth, eyes = _box(pts, MOUTH, 0.35), _box(pts, EYES, 0.15)
-    hand_mouth = hand_eyes = hand_face = 0
-    for hp in hr.hand_landmarks or []:
-        hand_mouth = max(hand_mouth, sum(_inside(p, mouth) for p in hp))
-        hand_eyes = max(hand_eyes, sum(_inside(p, eyes) for p in hp))
-        hand_face = max(hand_face, sum(_inside(p, (x1, y1, x2, y2)) for p in hp))
+    # hands are checked later, only on finalists (check_hands): keep the boxes and a jpg
+    m["_boxes"] = (_box(pts, MOUTH, 0.35), _box(pts, EYES, 0.15), (x1, y1, x2, y2))
+    m["_jpg"] = cv2.imencode(".jpg", rgb, [cv2.IMWRITE_JPEG_QUALITY, 92])[1]
     m["face"] = {
         "h": float(fh), "w": float(fw), "bottom": float(y2), "cx": float((x1 + x2) / 2),
         "sharp": float(cv2.Laplacian(crop, cv2.CV_64F).var()),
@@ -181,10 +181,28 @@ def measure(mp, lm, hands, t: float, rgb: np.ndarray, prev_small: np.ndarray | N
         "yaw": math.degrees(math.asin(max(-1.0, min(1.0, -R[2, 0])))),
         "pitch": math.degrees(math.atan2(R[2, 1], R[2, 2])),
         "faces": len(r.face_landmarks),
-        "hand_mouth": hand_mouth, "hand_eyes": hand_eyes, "hand_face": hand_face,
+        "hand_mouth": 0, "hand_eyes": 0, "hand_face": 0,
         "x1": float(x1), "x2": float(x2), "y1": float(y1),
     }
     return m
+
+
+def check_hands(mp, hands, m: dict) -> None:
+    """Fill the hand-over-face features of one sample (once)."""
+    jpg = m.pop("_jpg", None)
+    if jpg is None or not m["face"]:
+        return
+    rgb = cv2.imdecode(jpg, cv2.IMREAD_COLOR)  # same channel order it was encoded with (RGB)
+    hr = hands.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb)))
+    mouth, eyes, face = m["_boxes"]
+    f = m["face"]
+    for hp in hr.hand_landmarks or []:
+        f["hand_mouth"] = max(f["hand_mouth"], sum(_inside(p, mouth) for p in hp))
+        f["hand_eyes"] = max(f["hand_eyes"], sum(_inside(p, eyes) for p in hp))
+        f["hand_face"] = max(f["hand_face"], sum(_inside(p, face) for p in hp))
+
+
+HAND_TOP = 24  # finalists per round that get the hand check (plus their neighbours)
 
 
 # ------------------------------------------------------------------ scoring
@@ -373,12 +391,27 @@ def thumbs_for_clip(src: Path, out_dir: Path, cid: str, duration: float, debug: 
         samples, prev = [], None
         with lm, hands:
             for t, rgb in frames(src):
-                m = measure(mp, lm, hands, t, rgb, prev)
+                m = measure(mp, lm, t, rgb, prev)
                 prev = m.pop("small")
                 samples.append(m)
-    if not samples:
-        return []
-    duration = duration or samples[-1]["t"]
+            if not samples:
+                return []
+            duration = duration or samples[-1]["t"]
+            idx = {m["t"]: i for i, m in enumerate(samples)}
+            for _round in range(6):  # hands only lower scores: stop once every pick was checked
+                scored = score_all(samples, duration)
+                picks = pick(scored)
+                todo = {idx[r["t"]] for r in picks} | {
+                    idx[r["t"]] for r in sorted(scored, key=lambda r: -r["score"])[:HAND_TOP]}
+                todo |= {j for i in todo for j in (i - 1, i + 1) if 0 <= j < len(samples)}
+                todo = [i for i in sorted(todo) if "_jpg" in samples[i]]
+                if not any("_jpg" in samples[idx[r["t"]]] for r in picks):
+                    break
+                for i in todo:
+                    check_hands(mp, hands, samples[i])
+    for m in samples:
+        m.pop("_jpg", None)
+        m.pop("_boxes", None)
     scored = score_all(samples, duration) or [
         {"t": duration / 2, "score": 0.0, "why": "meio do corte", "face": None, "parts": {}}]
     picks = sorted(pick(scored), key=lambda r: r["t"])

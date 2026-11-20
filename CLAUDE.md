@@ -17,7 +17,7 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
   mostrado como aviso na galeria. `--out-dir` p/ testar sem sobrescrever output/.
 - `pipeline/frames.py <workdir|video> <tempos...>` → contact sheet JPG para inspeção visual
 - `pipeline/thumbs.py output/<id>|--all` → 3 melhores quadros de capa por corte (`capas/`, `thumbs.json`);
-  roda sozinho no fim do render (`--no-thumbs` desliga). Shorts não aceitam thumb própria: escolhe o tempo no app
+  roda sozinho no fim do render (`--no-thumbs` desliga). Detector de mãos (o mais lento) só nos finalistas Shorts não aceitam thumb própria: escolhe o tempo no app
 - `pipeline/gallery.py` → galeria "mesa de corte" em http://localhost:8765. UI em `pipeline/gallery_ui/`
   (`index.html` só marcação + `css/` + `js/` em módulos ES, sem build, servidos em `/ui/`; `main.js` entra,
   `state.js` estado, `desk.js` mesa, `sheet.js` painel, `editor.js` trechos, `tasks.js` tarefas, `home.js`/
