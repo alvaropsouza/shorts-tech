@@ -267,6 +267,8 @@ SCENE_GRAY = 15.0   # mean abs diff (0-255) of a 32x18 thumbnail between samples
 SCENE_HIST = 0.2    # Bhattacharyya distance of the hue/sat histogram
 CUT_BURST = 0.4     # s: per-frame cuts closer than this are one transition (or motion, not a cut)
 FLASH = 0.3         # s: shots shorter than this inside a kept stretch are frozen over (see flash_plan)
+BIG_FACE = 0.30     # face width / crop width above which a shot is already a close-up: no punch-in
+HEAD_UP = 0.95      # top of the head (hair) above the face-box center, in face widths
 
 
 def _scene_sig(frame: np.ndarray):
@@ -407,6 +409,7 @@ class Plan:
     zoom_per_keep: list[float]
     scene: np.ndarray | None = None
     switches: int = 0
+    fw: np.ndarray | None = None  # framed face width (source px), 0 when not framing a face
 
 
 def _best_face(block: list[dict], W: int):
@@ -498,6 +501,7 @@ def plan_camera(samples: list[dict], tl: Timeline, W: int, H: int, layout: str,
     run_id = np.zeros(n, int)
     cx = np.full(n, W / 2.0)
     cy = np.full(n, H / 2.0)
+    fw = np.zeros(n)
     win_runs = _runs(flat)
     scene = np.array([s.get("scene", 0) for s in samples])
     blk = 0
@@ -516,12 +520,13 @@ def plan_camera(samples: list[dict], tl: Timeline, W: int, H: int, layout: str,
             fid = tid
             if not any(f["id"] == tid for j in range(ba, bb) for f in samples[j]["faces"]):
                 fid = _best_face(samples[ba:bb], W)
-            xs, ys, have = [], [], []
+            xs, ys, ws, have = [], [], [], []
             for j in range(ba, bb):
                 f = next((f for f in samples[j]["faces"] if f["id"] == fid), None)
                 if f:
                     xs.append(f["cx"])
                     ys.append(f["cy"])
+                    ws.append(f["w"])
                     have.append(j)
             if not have:
                 mode[ba:bb] = 1
@@ -530,6 +535,7 @@ def plan_camera(samples: list[dict], tl: Timeline, W: int, H: int, layout: str,
             px = _smooth_camera(np.interp(idx, have, xs), W)
             py = _smooth_camera(np.interp(idx, have, ys), H)
             cx[ba:bb], cy[ba:bb] = px, py
+            fw[ba:bb] = float(np.median(ws))
 
     # --- one look per short shot: the 1 s speaker windows don't line up with shots, so a shot
     # shorter than min_shot could start in "fit" and jump to a face crop halfway (or the other
@@ -542,13 +548,16 @@ def plan_camera(samples: list[dict], tl: Timeline, W: int, H: int, layout: str,
             for j in range(a, b):
                 if mode[j] == 1:
                     near = min(face, key=lambda f: abs(f - j))
-                    mode[j], cx[j], cy[j] = 0, cx[near], cy[near]
+                    mode[j], cx[j], cy[j], fw[j] = 0, cx[near], cy[near], fw[near]
             run_id[a:b] = run_id[face[0]]
         else:
             mode[a:b] = 1
             run_id[a:b] = run_id[a]
 
     # --- punch-in zoom alternating on jump cuts (only when cut is inside a shot)
+    # A source that is already a close-up gets no punch-in: the face would fill the frame and
+    # the top of the head would be cut off.
+    cw0 = H * 9 / 16 if W * 16 >= H * 9 else float(W)
     zooms = [1.0]
     last_change = 0.0
     for i in range(1, len(tl.keeps)):
@@ -557,7 +566,11 @@ def plan_camera(samples: list[dict], tl: Timeline, W: int, H: int, layout: str,
         j = min(n - 1, int(np.searchsorted(grid_t, t - 1e-6)))
         jp = max(0, j - 1)
         same_shot = run_id[j] == run_id[jp] and mode[j] == 0
-        if punch > 1.0 and same_shot and t - last_change >= 3.0:
+        if max(fw[j], fw[jp]) > BIG_FACE * cw0:
+            if z != 1.0:
+                last_change = t
+            z = 1.0
+        elif punch > 1.0 and same_shot and t - last_change >= 3.0:
             z = punch if z == 1.0 else 1.0
             last_change = t
         zooms.append(z)
@@ -565,7 +578,7 @@ def plan_camera(samples: list[dict], tl: Timeline, W: int, H: int, layout: str,
     # of the original edit and jump cuts are not ours)
     switches = sum(1 for x, y in zip(win_runs, win_runs[1:])
                    if x[0] != y[0] and y[1] * win < n and scene[y[1] * win] == scene[y[1] * win - 1])
-    return Plan(grid_t, mode, run_id, cx, cy, zooms, scene, switches)
+    return Plan(grid_t, mode, run_id, cx, cy, zooms, scene, switches, fw)
 
 
 def _smooth_camera(p: np.ndarray, extent: float) -> np.ndarray:
@@ -643,16 +656,19 @@ class Composer:
             cy = p.cy[i] + (p.cy[j] - p.cy[i]) * frac
         else:
             cx, cy = p.cx[i], p.cy[i]
-        return int(p.mode[i]), cx, cy
+        return int(p.mode[i]), cx, cy, (float(p.fw[i]) if p.fw is not None else 0.0)
 
     def compose(self, frame: np.ndarray, t: float) -> np.ndarray:
-        mode, cx, cy = self._state(t, frame)
+        mode, cx, cy, fw = self._state(t, frame)
         if mode == 1:
             return self._fit(frame)
         z = self.plan.zoom_per_keep[self.tl.interval_at(t)]
         cw, ch = self.cw0 / z, self.ch0 / z
         x = min(max(cx - cw / 2, 0), self.W - cw)
-        y = min(max(cy - ch * 0.40, 0), self.H - ch) if ch < self.H else (self.H - ch) / 2
+        y = cy - ch * 0.40
+        if fw:  # keep the whole head in: hair top plus a little air below the frame edge
+            y = min(y, cy - HEAD_UP * fw - 0.04 * ch)
+        y = min(max(y, 0), self.H - ch) if ch < self.H else (self.H - ch) / 2
         # One affine warp with fractional offsets: a slow pan glides instead of stepping a
         # whole source pixel (~2 output px) at a time, as an int() crop + resize did.
         k = OUT_W / cw
