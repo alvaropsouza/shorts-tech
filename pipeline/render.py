@@ -265,6 +265,8 @@ def mouth_patch(gray: np.ndarray, f: np.ndarray) -> np.ndarray | None:
 
 SCENE_GRAY = 15.0   # mean abs diff (0-255) of a 32x18 thumbnail between samples
 SCENE_HIST = 0.2    # Bhattacharyya distance of the hue/sat histogram
+CUT_BURST = 0.4     # s: per-frame cuts closer than this are one transition (or motion, not a cut)
+FLASH = 0.3         # s: shots shorter than this inside a kept stretch are frozen over (see flash_plan)
 
 
 def _scene_sig(frame: np.ndarray):
@@ -289,22 +291,49 @@ def detect_cuts(src: Path, tl: Timeline) -> list[float]:
     shots shorter than a sample step and cuts between two similar-looking samples, and only know
     the cut to within 1/6 s. Jump cuts between kept stretches are not listed (always a new scene)."""
     cuts = []
+    gap = round(CUT_BURST * OUT_FPS)
     for (s, e), o in zip(tl.keeps, tl.out_starts):
-        need, prev = round((e - s) * OUT_FPS), None
-        for k, frame in enumerate(decode_frames(src, s, e - s + 0.2, OUT_FPS, 96, 54)):
-            if k >= need:
-                break
-            sig = _scene_sig(frame)
-            if prev is not None and _scene_cut(prev, sig):
-                cuts.append(round(o + k / OUT_FPS, 4))
-            prev = sig
+        need = round((e - s) * OUT_FPS)
+        sigs = [_scene_sig(f) for k, f in zip(range(need), decode_frames(src, s, e - s + 0.2, OUT_FPS, 96, 54))]
+        hits = [k for k in range(1, len(sigs)) if _scene_cut(sigs[k - 1], sigs[k])]
+        # fast motion, flashes and animated b-roll trip the per-frame test on several frames in a
+        # row: a burst is one camera change only if the picture before it and after it differ
+        groups: list[list[int]] = []
+        for k in hits:
+            if groups and k - groups[-1][-1] <= gap:
+                groups[-1].append(k)
+            else:
+                groups.append([k])
+        for g in groups:
+            if len(g) == 1 or _scene_cut(sigs[g[0] - 1], sigs[g[-1]]):
+                cuts.append(round(o + g[0] / OUT_FPS, 4))
     return cuts
+
+
+def flash_plan(tl: Timeline, cuts: list[float], i: int) -> list[str]:
+    """Per output frame of kept stretch i: 'own' (render it), 'next' (show the first frame of the
+    next real shot) or 'prev' (repeat the last shown frame). A jump cut that lands right next to
+    a camera change of the source leaves 1-8 frame flashes of another camera; they have no face
+    sample of their own (badly framed) and only read as a glitch, so they are frozen over."""
+    s, e = tl.keeps[i]
+    o = tl.out_starts[i]
+    need = round((e - s) * OUT_FPS)
+    edges = [0] + sorted({round((c - o) * OUT_FPS) for c in cuts if o < c < o + (e - s)} - {0, need}) + [need]
+    shots = [(a, b) for a, b in zip(edges, edges[1:]) if b > a]
+    good = [b - a >= FLASH * OUT_FPS for a, b in shots]
+    if not any(good) or all(good):
+        return ["own"] * need
+    first = good.index(True)
+    out = []
+    for k, ((a, b), ok) in enumerate(zip(shots, good)):
+        out += ["own" if ok else ("next" if k < first else "prev")] * (b - a)
+    return out
 
 
 def analyze_faces(src: Path, tl: Timeline, W: int, H: int, cuts: list[float] | None = None) -> list[dict]:
     """Return samples: {t, scene, faces:[{id,cx,cy,w,h,motion}]} in source pixel coords.
     `scene` changes at every jump cut and at every camera change inside the source (exact
-    frame-level `cuts` from detect_cuts, plus whatever the samples themselves show, e.g. dissolves)."""
+    frame-level `cuts` from detect_cuts, plus what the samples show, e.g. dissolves)."""
     aw = ANALYSIS_W
     ah = int(round(H * aw / W / 2) * 2)
     scale = W / aw
@@ -314,14 +343,23 @@ def analyze_faces(src: Path, tl: Timeline, W: int, H: int, cuts: list[float] | N
     samples = []
     scene = -1
     cuts = sorted(cuts or [])
+    step = max(1, round(OUT_FPS / SAMPLE_FPS))
     for (s, e), o in zip(tl.keeps, tl.out_starts):
-        prev_sig, prev_t = None, o
-        for i, frame in enumerate(decode_frames(src, s, e - s, SAMPLE_FPS, aw, ah)):
-            t = o + i / SAMPLE_FPS
+        # Same frame grid as the render loop (decode at OUT_FPS, keep every `step`-th frame): an
+        # fps=6 decode lands a couple of frames off, so a sample "before" a camera change could
+        # already show the next shot and its framing got applied to the old one. Each cut also
+        # gets a sample on its exact first frame, so the new shot is framed from frame one.
+        need = round((e - s) * OUT_FPS)
+        cut_k = {round((c - o) * OUT_FPS) for c in cuts if o < c < o + (e - s)}
+        prev_sig = None
+        for k, frame in enumerate(decode_frames(src, s, e - s + 0.2, OUT_FPS, aw, ah)):
+            if k >= need:
+                break
+            if k % step and k not in cut_k:
+                continue
+            t = o + k / OUT_FPS
             sig = _scene_sig(frame)
-            crossed = any(prev_t < c <= t + 1e-6 for c in cuts) if prev_sig is not None else False
-            prev_t = t
-            if prev_sig is None or crossed or _scene_cut(prev_sig, sig):
+            if prev_sig is None or k in cut_k or _scene_cut(prev_sig, sig):
                 scene += 1
                 for tr in tracks:  # another shot: positions and mouth motion don't carry over
                     tr.t, tr.patch = -1e9, None
@@ -492,6 +530,23 @@ def plan_camera(samples: list[dict], tl: Timeline, W: int, H: int, layout: str,
             px = _smooth_camera(np.interp(idx, have, xs), W)
             py = _smooth_camera(np.interp(idx, have, ys), H)
             cx[ba:bb], cy[ba:bb] = px, py
+
+    # --- one look per short shot: the 1 s speaker windows don't line up with shots, so a shot
+    # shorter than min_shot could start in "fit" and jump to a face crop halfway (or the other
+    # way). Such a shot takes its majority mode; a face crop holds the nearest face target.
+    for _sc, a, b in _runs(list(scene)):
+        if b - a >= min_shot * SAMPLE_FPS or len(set(mode[a:b])) < 2:
+            continue
+        if (mode[a:b] == 0).sum() * 2 >= b - a:
+            face = [j for j in range(a, b) if mode[j] == 0]
+            for j in range(a, b):
+                if mode[j] == 1:
+                    near = min(face, key=lambda f: abs(f - j))
+                    mode[j], cx[j], cy[j] = 0, cx[near], cy[near]
+            run_id[a:b] = run_id[face[0]]
+        else:
+            mode[a:b] = 1
+            run_id[a:b] = run_id[a]
 
     # --- punch-in zoom alternating on jump cuts (only when cut is inside a shot)
     zooms = [1.0]
@@ -880,22 +935,35 @@ def render_clip(src: Path, words: list[dict], clip: dict, out_dir: Path, tmp: Pa
     p = subprocess.Popen(enc, stdin=subprocess.PIPE, cwd=ROOT)
 
     print("  renderizando vídeo...")
+    flashes = 0
     for i, ((s, e), o) in enumerate(zip(tl.keeps, tl.out_starts)):
         f0, f1 = round(o * OUT_FPS), round((o + e - s) * OUT_FPS)
         need = f1 - f0
+        fp = flash_plan(tl, cuts, i)
+        flashes += sum(x != "own" for x in fp)
         last = None
-        k = 0
+        k = held = 0  # held: leading flash frames waiting for the first real shot
         for frame in decode_frames(src, s, e - s + 0.2, OUT_FPS, W, H):
             if k >= need:
                 break
-            last = comp.compose(frame, (f0 + k) / OUT_FPS)
-            p.stdin.write(last.tobytes())
+            how = fp[k] if k < len(fp) else "own"
+            if how == "next":
+                held += 1
+            elif how == "prev" and last is not None:
+                p.stdin.write(last.tobytes())
+            else:
+                last = comp.compose(frame, (f0 + k) / OUT_FPS)
+                p.stdin.write(last.tobytes() * (held + 1))
+                held = 0
             k += 1
+        k -= held
         while k < need and last is not None:
             p.stdin.write(last.tobytes())
             k += 1
         print(f"\r  {i + 1}/{len(tl.keeps)}", end="", flush=True)
     print()
+    if flashes:
+        print(f"  {flashes} quadro(s) de flash de outra câmera congelados (tomadas < {FLASH:.1f}s)")
     p.stdin.close()
     if p.wait() != 0:
         raise RuntimeError("ffmpeg falhou ao codificar")

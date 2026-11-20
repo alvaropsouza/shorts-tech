@@ -8,9 +8,11 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
 - `pipeline/prepare.py <url>` (padrão `--lang pt`, conteúdo brasileiro) → `work/<id>/` (source.mp4, words.json, transcript.txt, signals.md)
 - `pipeline/render.py work/<id>` lê `work/<id>/clips.json` → `output/<id>/*.mp4` + `clips.md`
   Ordem de `segments` = ordem da edição (cold open). Pontos de corte conferidos no áudio real
-  (`refine_keeps`, `--no-snap` desliga). Câmera: trocas de câmera da fonte detectadas na amostragem
-  (`scene`) viram corte seco, sem suavizar/interpolar através delas; amostra achada pelo tempo real
-  (`grid_t`). Loudness em 2 passadas (linear), áudio final 48 kHz, WAVs do tmp apagados.
+  (`refine_keeps`, `--no-snap` desliga). Câmera: trocas de câmera da fonte achadas quadro a quadro
+  (`detect_cuts`, grade de 30 fps, rajadas < 0,4 s = 1 troca ou movimento) viram corte seco no quadro
+  exato; amostras de rosto na mesma grade do render (1 a cada 5 quadros + 1 no 1º quadro de cada troca),
+  uma tomada curta (< 2 s) tem um modo só (fit ou rosto); flashes de outra câmera < 0,3 s dentro de um
+  trecho são congelados (`flash_plan`). `results.json` → `camera_cuts`. Loudness em 2 passadas (linear), áudio final 48 kHz, WAVs do tmp apagados.
   `results.json` → `qa` (lint: abertura fraca, termina em conectivo, duração, palavras incertas),
   mostrado como aviso na galeria. `--out-dir` p/ testar sem sobrescrever output/.
 - `pipeline/frames.py <workdir|video> <tempos...>` → contact sheet JPG para inspeção visual
