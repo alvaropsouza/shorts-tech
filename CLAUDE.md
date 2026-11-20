@@ -55,8 +55,8 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
   acento/caixa; ou `"filter": "tech"` = regex embutida; vazio = sem filtro), `dev_penalty`, `on`.
   Canal monitorado pertence aos temas em `"themes"` (sem = 1º tema). `--theme <id>` (repete) ou
   os com `on`; ranking = top N por tema, cada vídeo traz `themes`. Galeria: dropdown de nicho ao lado de "Buscar agora" = 1 tema por busca
-  (lembrado no navegador) + nichos prontos (`PRESETS` em discover.js, viram tema no 1º clique); palavras-chave
-  (= `queries`) em painel recolhível "N palavras-chave"; "ajustes avançados" abre o form completo (filtro, perfil, canais).
+  (lembrado no navegador) + nichos prontos (`PRESETS` em discover.js com buscas, filtro `keywords`, `profile` e `hashtags`; viram tema no 1º clique); palavras-chave
+  (= `queries`) em painel recolhível "N palavras-chave" (cada uma mostra quantos vídeos do ranking trouxe, via `via`); "ajustes avançados" abre o form completo (filtro, perfil, canais).
   Perfil do canal por tema (`profile` texto livre + `hashtags`): vídeo ligado a um tema em
   `work/<id>/theme.json` (snapshot; regravado a cada geração) → `/shorts` segue o perfil no lugar
   da seção "Canal" padrão (tech). Galeria escolhe tema no link colado, no Descobrir (tema que achou
