@@ -36,23 +36,23 @@ button.stat:disabled{cursor:default}
 .mcard select.vth{font-size:12px;max-width:170px;padding:3px 4px}
 .msort{margin-left:auto}
 .dsep{border:0;border-top:1px solid var(--line);margin:12px auto 0}
-.dthemes,.dfilters{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
-.dthemes{padding:0 0 10px}
+.dfilters{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center}
 .dfilters{padding:0 0 16px}
-.dthemes .lbl{font-size:13px;color:var(--ink-3);margin-right:2px}
 .dfilters .legend{margin-left:auto;font-size:12px;color:var(--ink-3)}
 .chip{border:1px solid var(--line-2);background:var(--surface);border-radius:99px;padding:4px 11px;font-size:13px;color:var(--ink-2)}
 .chip:hover{border-color:var(--ink-2)}
 .chip[aria-pressed=true]{background:var(--film);border-color:var(--film);color:#fff}
 .chip.theme[aria-pressed=true]::before{content:"✓ "}
-.chip.preset{border-style:dashed;color:var(--ink-3)}
-.chip.preset:hover{color:var(--ink-2)}
-.dkw{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 12px;margin:0 0 12px;background:var(--sunk);border-radius:var(--r)}
-.dkw .lbl{font-size:13px;color:var(--ink-3);margin-right:2px;width:100%}
-.kw{display:inline-flex;align-items:center;gap:2px;background:var(--surface);border:1px solid var(--line-2);border-radius:99px;padding:3px 4px 3px 11px;font-size:13px;color:var(--ink-2)}
-.kw button{background:none;border:0;padding:0 5px;font-size:15px;line-height:1;color:var(--ink-3);border-radius:99px}
+.dniche{display:inline-flex;align-items:center;gap:8px}
+.dniche .sel{font-weight:600}
+.kwbtn{background:none;border:0;padding:0;font-size:13px;color:var(--ink-2);text-decoration:underline;text-underline-offset:2px;white-space:nowrap}
+.kwbtn[aria-expanded=true]{color:var(--ink)}
+.dkw{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:10px 12px;margin-bottom:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
+.dkw .lbl{font-size:12px;color:var(--ink-3);width:100%}
+.kw{display:inline-flex;align-items:center;background:var(--sunk);border-radius:99px;padding:2px 2px 2px 10px;font-size:12px;color:var(--ink-2)}
+.kw button{background:none;border:0;padding:0 6px;font-size:14px;line-height:1;color:var(--ink-3)}
 .kw button:hover{color:var(--red)}
-.dkw input{border:1px dashed var(--line-2);background:var(--surface);border-radius:99px;padding:4px 11px;font-size:13px;min-width:220px;color:var(--ink)}
+.dkw input{border:1px dashed var(--line-2);background:none;border-radius:99px;padding:3px 10px;font-size:12px;width:200px;color:var(--ink)}
 .dkw .linkbtn{margin-left:auto;font-size:12px;color:var(--ink-3)}
 .runbox{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .jobline{font-size:13px;color:var(--ink-3);max-width:52ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

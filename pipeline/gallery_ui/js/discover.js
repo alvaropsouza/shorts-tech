@@ -102,16 +102,17 @@ function renderThemes() {
   if (!D.sel.length && ts.length) D.sel = [ts[0].id];
   const have = new Set(ts.map(t => normName(t.name)));
   const extra = PRESETS.filter(p => !have.has(normName(p.name)));
-  const dis = busy ? ' disabled' : '';
-  $('#dThemes').innerHTML = '<span class="lbl">Seu nicho:</span>'
-    + ts.map(t => `<button class="chip theme" data-th="${esc(t.id)}" aria-pressed="${D.sel.includes(t.id)}"${dis}>${esc(t.name)}</button>`).join('')
-    + extra.map(p => `<button class="chip preset" data-pre="${esc(p.name)}" title="Criar o nicho ${esc(p.name)} com buscas prontas"${dis}>${esc(p.name)}</button>`).join('')
-    + `<button class="chip preset" data-pre=""${dis}>+ outro</button>`;
-  const t = curTheme(), kw = $('#dKw');
-  kw.hidden = !t;
-  if (t) kw.innerHTML = `<span class="lbl">Palavras-chave de <b>${esc(t.name)}</b>: cada uma vira uma busca no YouTube. Afunile tirando ou somando termos.</span>`
+  const t = curTheme(), dis = busy ? ' disabled' : '';
+  $('#dThemes').innerHTML = `<select class="sel" id="dNiche" aria-label="Nicho da busca" title="Nicho da busca"${dis}>`
+    + ts.map(x => `<option value="th:${esc(x.id)}"${t && x.id === t.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')
+    + (extra.length ? '<optgroup label="Outros nichos">' + extra.map(p => `<option value="pre:${esc(p.name)}">${esc(p.name)}</option>`).join('') + '</optgroup>' : '')
+    + '<option value="new">+ Criar nicho…</option></select>'
+    + (t ? `<button class="kwbtn" id="dKwBtn" aria-expanded="${!!D.kwOpen}" aria-controls="dKw">${t.queries.length} palavras-chave</button>` : '');
+  const kw = $('#dKw');
+  kw.hidden = !t || !D.kwOpen;
+  if (t && D.kwOpen) kw.innerHTML = `<span class="lbl">Cada palavra-chave vira uma busca no YouTube. Tire ou some termos para afunilar o nicho <b>${esc(t.name)}</b>.</span>`
     + t.queries.map((q, i) => `<span class="kw">${esc(q)}<button data-kwdel="${i}" title="Tirar" aria-label="Tirar ${esc(q)}"${dis}>×</button></span>`).join('')
-    + `<input id="dKwIn" placeholder="+ palavra-chave (Enter)" maxlength="80"${dis}>`
+    + `<input id="dKwIn" placeholder="+ adicionar (Enter)" maxlength="80"${dis}>`
     + '<button class="linkbtn" id="dThEdit">ajustes avançados</button>';
   const inRun = [...new Set(d.items.flatMap(v => v.themes || []))];  // filtro de resultado: só se a busca tem mais de um tema
   const tf = $('#dTf');
@@ -127,14 +128,19 @@ async function saveTheme(body, msg) {
     renderThemes(); renderHome(); return r;
   } catch (err) { fail('Não deu para salvar', err); }
 }
-$('#dThemes').addEventListener('click', async e => {
-  const b = e.target.closest('[data-th]'), pre = e.target.closest('[data-pre]');
-  if (b) return pickNiche(b.dataset.th);
-  if (!pre) return;
-  const p = PRESETS.find(x => x.name === pre.dataset.pre);
-  if (!p) { openThemes(); return showThemeForm(null); }
-  const r = await saveTheme({name: p.name, queries: p.queries, keywords: [], tech_filter: p.filter === 'tech'}, `Nicho ${p.name} criado: ajuste as palavras-chave`);
-  if (r) { pickNiche(r.id); $('#dKwIn') && $('#dKwIn').focus(); }
+$('#dThemes').addEventListener('change', async e => {
+  if (e.target.id !== 'dNiche') return;
+  const v = e.target.value;
+  if (v.startsWith('th:')) return pickNiche(v.slice(3));
+  if (v === 'new') { renderThemes(); openThemes(); return showThemeForm(null); }
+  const p = PRESETS.find(x => x.name === v.slice(4));
+  const r = p && await saveTheme({name: p.name, queries: p.queries, keywords: [], tech_filter: p.filter === 'tech'}, `Nicho ${p.name} criado com ${p.queries.length} palavras-chave`);
+  if (r) { D.kwOpen = true; pickNiche(r.id); } else renderThemes();
+});
+$('#dThemes').addEventListener('click', e => {
+  if (!e.target.closest('#dKwBtn')) return;
+  D.kwOpen = !D.kwOpen; renderThemes();
+  if (D.kwOpen) $('#dKwIn').focus();
 });
 $('#dKw').addEventListener('click', async e => {
   if (e.target.closest('#dThEdit')) { openThemes(); return showThemeForm(curTheme()); }
