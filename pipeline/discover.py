@@ -30,7 +30,13 @@ How it ranks (no API key, yt-dlp only):
      above the channel's normal is the strongest trend signal there is. Without a usable
      baseline, views / subscribers stands in.
   6. Cuts channels ("Cortes do X", clips...) are dropped: cut the original, not a cut.
+     But a cut that is getting views proves demand: its description usually links the full
+     episode (or a long video of the source channel shares a title word), and that original
+     joins the ranking (up to ORIG_MAX_DAYS old) with a "proven demand" bonus.
      At most per_channel (default 2) videos per channel per theme.
+  6b. Wave: a title term (pair of words or one long word, not a stopword nor a word of the
+     theme's own searches) showing up on >= 2 different channels at once = a topic riding a
+     wave, bonus by number of channels.
   7. Product hint: title/description/tags mention setup, gadget, review...
      (affiliate potential for YouTube Shopping).
 
@@ -124,6 +130,88 @@ MEDIAN_MIN = 5              # menos que isso de vídeos na base = mediana não c
 
 # Canal de cortes (o vídeo já é recorte de outro): a fonte boa é o original.
 CUTS_RE = re.compile(r"\b(cortes?|clipes?|clips?|melhores momentos|trechos?)\b", re.I)
+CUTS_MAX = 10               # cortes (mais vistos) que vão atrás do original: 1 requisição cada
+ORIG_MAX_DAYS = 60          # original achado por um corte pode ser mais velho que a janela da busca
+# link para o episódio completo na descrição de um corte
+YT_LINK_RE = re.compile(r"(?:youtu\.be/|youtube\.com/(?:watch\?(?:[^\s]*&)?v=|live/|embed/|shorts/))"
+                        r"([A-Za-z0-9_-]{11})")
+
+# Onda: palavras que não dizem o assunto (folded, sem acento)
+STOP = set("""
+a o as os um uma uns umas de do da dos das no na nos nas em ao aos para pra pro por pelo pela
+com sem sobre entre ate apos e ou mas nem que se nao sim ja mais menos muito muita muitos tudo
+todo toda todos todas nada isso isto esse essa esses essas este esta aquele aquela ele ela eles
+elas eu voce voces nos meu minha seu sua seus suas nosso nossa dele dela quem qual quais quando
+onde como porque porque pq ser estar ter foi era sao esta estao tem vai vou pode podem sera fez
+faz fazer ficar ficou deu dar ver viu vem veio agora hoje ontem nunca sempre ainda depois antes
+aqui ali la entao bem mal so tao quanto cada outro outra novo nova grande maior real reais
+verdade revela revelou segredo segredos incrivel chocante historia historias caso casos
+podcast podcasts episodio ep entrevista convidado convidada completo completa oficial live
+ao vivo corte cortes parte react reagindo assista video videos canal mundo vida coisa coisas
+atencao urgente alerta cuidado ninguem precisa precisam saber sabe ouvir descubra explica
+inedito inedita assustador assustadora absurdo bizarro surreal exclusivo exclusiva
+""".split())
+
+
+def title_terms(title: str) -> dict[str, str]:
+    """{folded term: display}: long single words + pairs of neighbouring content words."""
+    toks = [(_fold(t), t.lower()) for t in re.findall(r"\w+", title)]
+    content = [(f, o) for f, o in toks if f not in STOP and (len(f) >= 3 or f.isdigit())]
+    out = {f: o for f, o in content if len(f) >= 5 and not f.isdigit()}
+    for (f1, o1), (f2, o2) in zip(content, content[1:]):
+        if not (f1.isdigit() and f2.isdigit()):
+            out[f"{f1} {f2}"] = f"{o1} {o2}"
+    return out
+
+
+def find_waves(pool: list[dict], skip_words: set[str]) -> dict[str, dict]:
+    """Terms on >= 2 channels' recent titles. Too common (> 40% of the pool) = generic."""
+    chans: dict[str, set] = {}
+    nvid: dict[str, int] = {}
+    disp: dict[str, str] = {}
+    pre = {w[:6] for w in skip_words if len(w) >= 6}  # espiritual → espirituais, espiritualidade
+
+    def skip(w):
+        return w in skip_words or w[:6] in pre
+    for v in pool:
+        for f, o in title_terms(v["title"]).items():
+            if all(skip(w) for w in f.split()):
+                continue
+            chans.setdefault(f, set()).add(v.get("channel_id") or v["channel"])
+            nvid[f] = nvid.get(f, 0) + 1
+            disp.setdefault(f, o)
+    cap = max(3, 0.4 * len(pool))
+    return {f: {"term": disp[f], "channels": len(c)} for f, c in chans.items()
+            if len(c) >= 2 and nvid[f] <= cap}
+
+
+def cut_base(channel: str) -> str:
+    """'Cortes do Inteligência [OFICIAL]' → 'inteligencia' (source channel's name, folded)."""
+    t = re.sub(r"\[.*?\]|\(.*?\)", " ", _fold(channel))
+    t = re.sub(r"\b(cortes?|clipes?|clips?|melhores momentos|trechos?|oficial|official|"
+               r"do|da|de|dos|das|podcast)\b", " ", t)
+    return " ".join(t.split())
+
+
+def original_of(cut: dict, long_vids: list[dict]) -> str | None:
+    """Full episode a cut came from: the link in its description, else the latest long video
+    of the source channel (name minus "Cortes do") uploaded before it sharing a title word."""
+    for vid in cut.get("links") or []:
+        if vid != cut["id"]:
+            return vid
+    base = cut_base(cut["channel"])
+    if len(base) < 3:
+        return None
+    words = {f for f in title_terms(cut["title"]) if " " not in f}
+    best = None
+    for v in long_vids:
+        ch = _fold(v["channel"])
+        if base not in ch or not v["timestamp"] or v["timestamp"] > (cut["timestamp"] or 0) + 3600:
+            continue
+        if words & {f for f in title_terms(v["title"]) if " " not in f}:
+            if not best or v["timestamp"] > best["timestamp"]:
+                best = v
+    return best["id"] if best else None
 
 # YouTube search filter params ("sp"): upload date window + type=video.
 SP_BY_WINDOW = {1: "EgQIAhAB", 7: "EgQIAxAB", 31: "EgQIBBAB"}
@@ -366,7 +454,8 @@ def search(query: str, days: int, limit: int) -> list[dict]:
     url = ("https://www.youtube.com/results?search_query=" + urllib.parse.quote(query)
            + "&sp=" + SP_BY_WINDOW[_window(days)])
     r = _extract(url, extract_flat=True, playlistend=limit) or {}
-    return [{"id": e["id"], "duration": e.get("duration"), "via": f"busca: {query}"}
+    return [{"id": e["id"], "duration": e.get("duration"), "via": f"busca: {query}",
+             "channel": e.get("channel") or "", "views": e.get("view_count") or 0}
             for e in (r.get("entries") or []) if e and e.get("id")]
 
 
@@ -399,6 +488,7 @@ def details(vid: str) -> dict | None:
         "duration": e.get("duration") or 0, "live": e.get("live_status"),
         "language": e.get("language"), "heatmap": bool(e.get("heatmap")),
         "chapters": len(e.get("chapters") or []),
+        "links": _links(e.get("description") or ""),
         "_text": " ".join([e.get("title") or "", (e.get("description") or "")[:1500],
                            " ".join(e.get("tags") or [])]),
         "_topic": " ".join([e.get("title") or "", " ".join(e.get("tags") or []),
@@ -406,6 +496,18 @@ def details(vid: str) -> dict | None:
         "_format": " ".join([e.get("title") or "", e.get("channel") or "",
                              " ".join(e.get("tags") or []), (e.get("description") or "")[:600]]),
     }
+
+
+def _links(desc: str) -> list[str]:
+    """Video ids linked in a description; the one next to "completo"/"episódio" first."""
+    ids, best = [], []
+    for m in YT_LINK_RE.finditer(desc):
+        if m.group(1) in ids:
+            continue
+        ids.append(m.group(1))
+        if re.search(r"complet|epis[oó]dio|integra|full", _fold(desc[max(0, m.start() - 80):m.start()])):
+            best.append(m.group(1))
+    return (best + [i for i in ids if i not in best])[:5]
 
 
 # ---------------------------------------------------------------- scoring
@@ -429,6 +531,10 @@ def score(v: dict, chan_median: float | None, now: float, dev_penalty: float = 0
         rank += 3 * math.log2(min(max(reach / 0.1, 0.25), 8))
     rank += 3 if hits else 0
     rank += 2 if v["heatmap"] else 0
+    if v.get("from_cuts"):  # canais de cortes já tirando views dele = demanda provada
+        rank += min(4 + len(v["from_cuts"]) - 1, 6)
+    if v.get("wave"):  # o mesmo assunto em vários canais ao mesmo tempo
+        rank += min(2 * (v["wave"]["channels"] - 1), 6)
     # dev: pelo título/tags (o que define o público), não por menção solta na descrição
     dev = bool(DEV_RE.search(v["_topic"][:400]))
     rank -= dev_penalty if dev else 0
@@ -547,14 +653,54 @@ def main() -> None:
                 vids.append(d)
             if n % 10 == 0 or n == len(long_ids):
                 log(f"[detalhes] {n}/{len(long_ids)}")
+    langs = tuple(cfg.get("languages", ["pt"]))
+    min_views = cfg.get("min_views", 10000)
+
+    # 2b. cortes em alta → episódio original (a demanda já está provada)
+    cut_vids: list[dict] = []
+    if cfg.get("skip_cuts_channels", True) and not blocked():
+        cut_c = sorted((c for c in cands.values() if CUTS_RE.search(c.get("channel") or "")
+                        and (c.get("views") or 0) >= min_views / 2), key=lambda c: -c["views"])[:CUTS_MAX]
+        byid = {v["id"]: v for v in vids}
+        with ThreadPoolExecutor(WORKERS) as ex:
+            cut_vids = [{**d, "_themes": cands[d["id"]]["themes"]} for d in
+                        ex.map(lambda c: byid.get(c["id"]) or cached_details(c["id"]), cut_c) if d]
+        long_vids = [v for v in vids if v["duration"] >= min_dur and not CUTS_RE.search(v["channel"])]
+        origs: dict[str, list[dict]] = {}
+        for c in cut_vids:
+            o = original_of(c, long_vids)
+            if o:
+                origs.setdefault(o, []).append(c)
+        new = [o for o in origs if o not in byid]
+        with ThreadPoolExecutor(WORKERS) as ex:
+            for d in ex.map(cached_details, new):
+                if d:
+                    d["via"] = f"original de: {origs[d['id']][0]['channel']}"
+                    d["_themes"], d["_queries"] = set(), set()
+                    vids.append(d)
+                    byid[d["id"]] = d
+        for o, cs in origs.items():
+            if o in byid:
+                v = byid[o]
+                v["from_cuts"] = [{"id": c["id"], "channel": c["channel"], "views": c["views"],
+                                   "title": c["title"]} for c in cs]
+                for c in cs:  # o corte diz o tema e o assunto (o original pode ser um papo amplo)
+                    v["_themes"] = set(v["_themes"]) | set(c["_themes"])
+                    v["_queries"] = set(v["_queries"]) | set(cands[c["id"]].get("queries", ()))
+                    v["_topic"] += " " + c["_topic"]
+        if cut_vids:
+            log(f"[cortes] {len(cut_vids)} cortes em alta → {len(origs)} originais "
+                f"({len(new)} novos no ranking)")
+
     cache_save()
     if blocked():
         sys.exit(f"[detalhes] ERRO: {BOT_HELP}")
     now = datetime.now(timezone.utc).timestamp()
-    langs = tuple(cfg.get("languages", ["pt"]))
-    min_views = cfg.get("min_views", 10000)
+
+    def _age_ok(v):
+        return now - v["timestamp"] <= (ORIG_MAX_DAYS if v.get("from_cuts") else days) * 86400
     recent = [v for v in vids
-              if v["timestamp"] and now - v["timestamp"] <= days * 86400
+              if v["timestamp"] and _age_ok(v)
               and v["live"] not in ("is_upcoming", "is_live") and v["duration"] >= min_dur]
     recent = [v for v in recent if v["channel"].strip().lower() not in bl_names
               and v.get("channel_id") not in bl_ids and v.get("channel_url") not in bl_urls]
@@ -563,7 +709,7 @@ def main() -> None:
     if fmt == "podcast":  # canal monitorado = escolhido a dedo, não passa pelo filtro de formato
         n0 = len(vids)
         mon = {c.get("name", "").strip().lower() for c in channels}
-        vids = [v for v in vids if v["via"].startswith("canal:")
+        vids = [v for v in vids if v["via"].startswith("canal:") or v.get("from_cuts")
                 or v["channel"].strip().lower() in mon or is_podcast(v["_format"])]
         log(f"[formato] {n0 - len(vids)} vídeos não parecem podcast → fora")
     if cfg.get("skip_cuts_channels", True):  # canal monitorado = escolhido a dedo, fica
@@ -608,6 +754,20 @@ def main() -> None:
     history_save(hist, now)
     nvel = sum(1 for x in vels.values() if x is not None)
     log(f"[velocidade] {nvel}/{len(vids)} vídeos com leitura anterior (views/dia medidas agora)")
+
+    # onda: termos de título em >= 2 canais (longos recentes + cortes em alta, no idioma)
+    pool = [v for v in recent + cut_vids if (v["language"] or "pt").lower().startswith(langs)]
+    skip = {w for t in themes for q in t["queries"] + t.get("keywords", []) for w in _fold(q).split()}
+    waves = find_waves(list({v["id"]: v for v in pool}.values()), skip)
+    for v in vids:
+        ts = [waves[f] for f in title_terms(v["title"]) if f in waves]
+        if ts:
+            v["wave"] = max(ts, key=lambda w: (w["channels"], " " in w["term"], len(w["term"])))
+    nw = sum(1 for v in vids if v.get("wave"))
+    if nw:
+        top_w = sorted(waves.values(), key=lambda w: -w["channels"])[:5]
+        log(f"[onda] {nw} vídeos em assunto de vários canais: "
+            + ", ".join(f"{w['term']} ({w['channels']})" for w in top_w))
 
     pen = {t["id"]: float(t.get("dev_penalty", 0)) for t in themes}
     scored = [score(v, medians.get(v["channel_url"]), now, max(pen[t] for t in v["themes"]),
@@ -657,8 +817,8 @@ def main() -> None:
           "", "heat = views/dia (média desde a publicação) · agora = views/dia medidas desde a última busca "
           "(~ = estimado) · tendência = agora ÷ heat · outlier = views ÷ típico do canal na mesma idade · "
           "perm = permissão de corte (config)", "",
-          "| # | Vídeo | Canal | Tema | Idade | Views | Heat/dia | Agora/dia | Tendência | Outlier | Likes% | Duração | Produto | Heatmap | Perm |",
-          "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+          "| # | Vídeo | Canal | Tema | Idade | Views | Heat/dia | Agora/dia | Tendência | Outlier | Onda | Cortes | Likes% | Duração | Produto | Heatmap | Perm |",
+          "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     tname = {t["id"]: t["name"] for t in themes}
     for i, v in enumerate(ranked, 1):
         title = v["title"].replace("|", "/").replace("[", "(").replace("]", ")")[:70]
@@ -667,6 +827,8 @@ def main() -> None:
                   f"{', '.join(tname[t] for t in v['themes'])} | {v['age_days']}d | "
                   f"{_fmt_n(v['views'])} | {_fmt_n(v['heat'])} | {'' if v['vel_measured'] else '~'}{_fmt_n(v['vel'])} | "
                   f"{v['trend'] if v['trend'] is not None else '-'} | {v['outlier'] or '-'} | "
+                  f"{(v['wave']['term'] + ' (' + str(v['wave']['channels']) + ')') if v.get('wave') else '-'} | "
+                  f"{len(v.get('from_cuts') or []) or '-'} | "
                   f"{v['like_rate']} | {fmt_ts(v['duration'])} | "
                   f"{', '.join(v['product_hits'][:3]) or '-'} | {'sim' if v['heatmap'] else '-'} | "
                   f"{v['permission']} |")

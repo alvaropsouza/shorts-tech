@@ -59,6 +59,11 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
   pela idade (views ÷ mediana do canal × √(idade/14 d); mediana pula os 3 uploads mais novos, exige ≥ 5) ou,
   sem base, views ÷ inscritos. `trend` = vel ÷ heat (card: "subindo" ≥ 1, "esfriando" ≤ 0,25). Canais de
   cortes (nome com corte/clip/trechos) saem (`skip_cuts_channels`), máx. `per_channel` (2) por canal/tema.
+  Cortes em alta da busca (até 10, ≥ metade de `min_views`) → episódio original (link "completo" na
+  descrição; senão vídeo longo do canal-base com palavra do título em comum) entra no ranking (até 60 d)
+  com bônus e `from_cuts` (card: "corte já rodando"). Onda: termo de título (par de palavras ou palavra
+  ≥ 5 letras; sem stopwords/palavras das buscas do tema, nem em > 40% dos vídeos) em ≥ 2 canais → bônus
+  e `wave` (card: "onda: apagão · 4 canais").
   Skill `/trends` interpreta.
   Foco = podcast: `discover.json` → `"format": "podcast"` (busca ganha "podcast" se a palavra-chave não
   cita o formato; vídeo de busca só entra se título/canal/tags/descrição parecem podcast: podcast, *cast,
