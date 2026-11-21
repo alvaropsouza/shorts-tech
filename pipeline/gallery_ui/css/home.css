@@ -91,6 +91,7 @@ button.stat:disabled{cursor:default}
 .tag{font-size:12px;background:var(--green-bg);color:#1E5039;border-radius:3px;padding:2px 6px}
 .tag.via{background:var(--sunk);color:var(--ink-2)}
 .tag.theme{background:var(--blue-bg);color:#22406E}
+.tag.up{background:var(--red-bg);color:var(--red);font-weight:600}
 .perm3{display:inline-flex;border:1px solid var(--line-2);border-radius:var(--r);overflow:hidden;font-size:12px}
 .perm3 button{border:0;background:none;padding:2px 7px;color:var(--ink-2)}
 .perm3 button+button{border-left:1px solid var(--line)}

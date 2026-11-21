@@ -21,10 +21,17 @@ How it ranks (no API key, yt-dlp only):
      (title/tags/description/channel: podcast, "cast", episode number, entrevista...).
      Monitored channels are trusted and skip the format check.
   3. Full metadata for each candidate (parallel): exact views, upload time, heatmap...
-  4. heat = views per day since upload; outlier = views / median views of the
-     channel's recent uploads (a fresh video already above the channel's normal is
-     the strongest trend signal there is).
-  5. Product hint: title/description/tags mention setup, gadget, review...
+  4. heat = views per day since upload (lifetime average). vel = views per day *now*,
+     measured between this run and an earlier one (work/discover/history.json; without
+     history it is estimated from heat), so a video that peaked a week ago and died ranks
+     below one that is still climbing. trend = vel / heat (>= 1 climbing, <= 0.25 cooling).
+  5. outlier = views / what the channel's typical video has at this age (median of recent
+     uploads, skipping the freshest ones, scaled by sqrt(age / 14 d)): a fresh video already
+     above the channel's normal is the strongest trend signal there is. Without a usable
+     baseline, views / subscribers stands in.
+  6. Cuts channels ("Cortes do X", clips...) are dropped: cut the original, not a cut.
+     At most per_channel (default 2) videos per channel per theme.
+  7. Product hint: title/description/tags mention setup, gadget, review...
      (affiliate potential for YouTube Shopping).
 
 Outputs work/discover/<date>.md (ranked table + URLs) and .json.
@@ -108,6 +115,15 @@ def _extract(url: str, **extra) -> dict | None:
 
 CONFIG = ROOT / "discover.json"
 OUT_DIR = WORK / "discover"
+HISTORY_FILE = OUT_DIR / "history.json"
+HISTORY_DAYS = 35           # pontos mais velhos que isso saem do histórico
+VEL_MIN_GAP = 2 * 3600      # intervalo mínimo entre duas leituras para medir velocidade
+MATURE_DAYS = 14            # idade em que um vídeo "típico" do canal já fez a maior parte das views
+MEDIAN_SKIP = 3             # uploads mais novos do canal: ainda não fizeram as views, puxam a mediana p/ baixo
+MEDIAN_MIN = 5              # menos que isso de vídeos na base = mediana não confiável
+
+# Canal de cortes (o vídeo já é recorte de outro): a fonte boa é o original.
+CUTS_RE = re.compile(r"\b(cortes?|clipes?|clips?|melhores momentos|trechos?)\b", re.I)
 
 # YouTube search filter params ("sp"): upload date window + type=video.
 SP_BY_WINDOW = {1: "EgQIAhAB", 7: "EgQIAxAB", 31: "EgQIBBAB"}
@@ -264,26 +280,81 @@ def cache_save() -> None:
 
 def cached_details(vid: str) -> dict | None:
     hit = _cache["details"].get(vid)
-    if hit:
-        return dict(hit["v"])
+    if hit:  # _seen = quando essas views foram lidas (velocidade usa o tempo real da leitura)
+        return {**hit["v"], "_seen": hit["t"]}
     d = _safe(f"vídeo {vid}", details, vid)
     if d:  # copy: main() adds sets (_themes/_queries) to the returned dict
-        _cache["details"][vid] = {"t": time.time(), "v": dict(d)}
+        t = time.time()
+        _cache["details"][vid] = {"t": t, "v": dict(d)}
+        d["_seen"] = t
     return d
 
 
 def cached_median(url: str) -> float | None:
     hit = _cache["medians"].get(url)
-    if hit:
+    if hit and hit.get("v") == 2:
         return hit["m"]
-    ups = _safe(f"canal {url}", channel_uploads, url, 15, default=None)
+    ups = _safe(f"canal {url}", channel_uploads, url, 15 + MEDIAN_SKIP, default=None)
     if ups is None:
         return None
-    views = [u["views"] for u in ups if u.get("views")]
-    m = statistics.median(views) if views else None
+    m = baseline(ups)
     if m:
-        _cache["medians"][url] = {"t": time.time(), "m": m}
+        _cache["medians"][url] = {"t": time.time(), "m": m, "v": 2}
     return m
+
+
+def baseline(ups: list[dict]) -> float | None:
+    """Median views of a channel's recent uploads, without the freshest few (hours-old
+    uploads with 20 views drag the median down and inflate every outlier)."""
+    views = [u["views"] for u in ups[MEDIAN_SKIP:] if u.get("views")]
+    return statistics.median(views) if len(views) >= MEDIAN_MIN else None
+
+
+# ---------------------------------------------------------------- history (velocity)
+def history_load() -> dict[str, list[list[float]]]:
+    """{video id: [[unix time, views], ...]}. First run: seeded from the saved rankings."""
+    try:
+        return json.loads(HISTORY_FILE.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        pass
+    except Exception:
+        return {}
+    h: dict[str, list[list[float]]] = {}
+    for f in sorted(OUT_DIR.glob("20*_*.json")):
+        try:
+            t = datetime.strptime(f.stem, "%Y-%m-%d_%H%M").timestamp()
+            for v in json.loads(f.read_text(encoding="utf-8")):
+                if v.get("id") and v.get("views"):
+                    h.setdefault(v["id"], []).append([t, v["views"]])
+        except Exception:
+            continue
+    return h
+
+
+def history_save(h: dict, now: float) -> None:
+    keep = {}
+    for vid, pts in h.items():
+        pts = sorted(p for p in pts if now - p[0] <= HISTORY_DAYS * 86400)[-12:]
+        if pts:
+            keep[vid] = pts
+    try:
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = HISTORY_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(keep, separators=(",", ":")), encoding="utf-8")
+        tmp.replace(HISTORY_FILE)
+    except OSError:
+        pass
+
+
+def velocity(pts: list[list[float]], seen: float, views: int) -> float | None:
+    """Views/day between the latest earlier reading at least VEL_MIN_GAP old and now."""
+    prev = [p for p in pts if seen - p[0] >= VEL_MIN_GAP]
+    if not prev:
+        return None
+    t0, v0 = max(prev)
+    if views < v0:  # YouTube recontou para baixo: leitura não serve
+        return None
+    return (views - v0) / ((seen - t0) / 86400)
 
 
 def _window(days: int) -> int:
@@ -322,6 +393,7 @@ def details(vid: str) -> dict | None:
         "title": e.get("title") or "", "channel": e.get("channel") or "",
         "channel_id": e.get("channel_id"), "channel_url": e.get("channel_url"),
         "views": e.get("view_count") or 0, "likes": e.get("like_count") or 0,
+        "subs": e.get("channel_follower_count") or 0,
         "comments": e.get("comment_count") or 0,
         "timestamp": e.get("timestamp"), "upload_date": e.get("upload_date"),
         "duration": e.get("duration") or 0, "live": e.get("live_status"),
@@ -337,22 +409,33 @@ def details(vid: str) -> dict | None:
 
 
 # ---------------------------------------------------------------- scoring
-def score(v: dict, chan_median: float | None, now: float, dev_penalty: float = 0) -> dict:
+def score(v: dict, chan_median: float | None, now: float, dev_penalty: float = 0,
+          vel: float | None = None) -> dict:
     age_days = max((now - (v["timestamp"] or now)) / 86400, 0.25)
     heat = v["views"] / age_days
-    outlier = v["views"] / chan_median if chan_median else None
+    # sem leitura anterior: views ~ idade^0,5 → ritmo atual ≈ metade da média (no 1º dia, a própria média)
+    vel_now = vel if vel is not None else heat * (1 if age_days < 1 else 0.5)
+    trend = round(vel / heat, 2) if vel is not None and heat else None
+    # o típico do canal na mesma idade (base = vídeos maduros, ~MATURE_DAYS)
+    expected = chan_median * min(1.0, math.sqrt(age_days / MATURE_DAYS)) if chan_median else None
+    outlier = v["views"] / expected if expected else None
+    reach = v["views"] / v["subs"] if v.get("subs") else None
     hits = sorted({m.lower() for m in PRODUCT_RE.findall(v["_text"])})
-    # rank: log heat, boosted by outlier (capped) and a small product bonus
-    rank = math.log10(heat + 1) * 10
+    # rank: log of current speed, boosted by outlier (capped) and a small product bonus
+    rank = math.log10(vel_now + 1) * 10
     if outlier:
         rank += 6 * math.log2(min(max(outlier, 0.25), 8))
+    elif reach:  # sem base do canal: views ÷ inscritos (~10% dos inscritos = normal)
+        rank += 3 * math.log2(min(max(reach / 0.1, 0.25), 8))
     rank += 3 if hits else 0
     rank += 2 if v["heatmap"] else 0
     # dev: pelo título/tags (o que define o público), não por menção solta na descrição
     dev = bool(DEV_RE.search(v["_topic"][:400]))
     rank -= dev_penalty if dev else 0
     return {**v, "age_days": round(age_days, 1), "heat": round(heat),
+            "vel": round(vel_now), "vel_measured": vel is not None, "trend": trend,
             "outlier": round(outlier, 2) if outlier else None,
+            "reach": round(reach, 2) if reach else None,
             "like_rate": round(100 * v["likes"] / v["views"], 1) if v["views"] else 0,
             "product_hits": hits, "dev": dev, "rank": round(rank, 1)}
 
@@ -434,11 +517,12 @@ def main() -> None:
             cd.setdefault("queries", set()).add(q)
     medians: dict[str, float] = {}  # channel url/name -> median views of recent uploads
     for i, ch in enumerate(channels, 1):
-        ups = _safe(f"canal {ch.get('name', ch['url'])}", channel_uploads, ch["url"], 15, default=[])
-        views = [u["views"] for u in ups if u.get("views")]
+        ups = _safe(f"canal {ch.get('name', ch['url'])}", channel_uploads, ch["url"],
+                    15 + MEDIAN_SKIP, default=[])
         log(f"[canal {i}/{len(channels)}] {ch.get('name', ch['url'])}: {len(ups)} vídeos")
-        if views:
-            medians[ch["url"]] = statistics.median(views)
+        m = baseline(ups)
+        if m:
+            medians[ch["url"]] = m
         for u in ups:
             cands.setdefault(u["id"], {**u, "via": f"canal: {ch.get('name', '')}", "themes": set()}
                              )["themes"].update(ch["_themes"])
@@ -482,6 +566,11 @@ def main() -> None:
         vids = [v for v in vids if v["via"].startswith("canal:")
                 or v["channel"].strip().lower() in mon or is_podcast(v["_format"])]
         log(f"[formato] {n0 - len(vids)} vídeos não parecem podcast → fora")
+    if cfg.get("skip_cuts_channels", True):  # canal monitorado = escolhido a dedo, fica
+        n0 = len(vids)
+        vids = [v for v in vids if v["via"].startswith("canal:") or not CUTS_RE.search(v["channel"])]
+        if n0 - len(vids):
+            log(f"[cortes] {n0 - len(vids)} vídeos de canais de cortes → fora (a fonte é o original)")
     eligible = vids  # recentes, longos, no idioma, com views: o que o filtro de assunto vai julgar
     for v in vids:  # each theme judges with its own topic filter
         v["themes"] = [t for t in tids if t in v["_themes"] and match[t](v["_topic"])]
@@ -509,12 +598,32 @@ def main() -> None:
             if v["channel"].lower() == ch.get("name", "").lower() and ch["url"] in medians:
                 medians.setdefault(v["channel_url"], medians[ch["url"]])
 
+    hist = history_load()
+    vels = {v["id"]: velocity(hist.get(v["id"], []), v.get("_seen") or now, v["views"]) for v in vids}
+    for v in recent:  # todo vídeo lido entra no histórico (o de hoje pode subir amanhã)
+        pts = hist.setdefault(v["id"], [])
+        seen = v.get("_seen") or now
+        if not any(abs(p[0] - seen) < 60 for p in pts):
+            pts.append([seen, v["views"]])
+    history_save(hist, now)
+    nvel = sum(1 for x in vels.values() if x is not None)
+    log(f"[velocidade] {nvel}/{len(vids)} vídeos com leitura anterior (views/dia medidas agora)")
+
     pen = {t["id"]: float(t.get("dev_penalty", 0)) for t in themes}
-    scored = [score(v, medians.get(v["channel_url"]), now, max(pen[t] for t in v["themes"]))
+    scored = [score(v, medians.get(v["channel_url"]), now, max(pen[t] for t in v["themes"]),
+                    vels.get(v["id"]))
               for v in vids]
+    per_chan = int(cfg.get("per_channel", 2))  # um canal não lota o ranking
     keep: dict[str, dict] = {}  # top N per theme, then one ranking
     for t in tids:
-        for v in sorted((v for v in scored if t in v["themes"]), key=lambda v: v["rank"], reverse=True)[:top]:
+        cnt: dict[str, int] = {}
+        n = 0
+        for v in sorted((v for v in scored if t in v["themes"]), key=lambda v: v["rank"], reverse=True):
+            ck = v.get("channel_id") or v["channel"]
+            if n >= top or cnt.get(ck, 0) >= per_chan:
+                continue
+            cnt[ck] = cnt.get(ck, 0) + 1
+            n += 1
             keep[v["id"]] = v
     ranked = sorted(keep.values(), key=lambda v: v["rank"], reverse=True)
 
@@ -537,6 +646,7 @@ def main() -> None:
         v.pop("_format", None)
         v.pop("_themes", None)
         v.pop("_queries", None)
+        v.pop("_seen", None)
         v["permission"] = perm.get(v["channel"].strip().lower(), "?")
     (OUT_DIR / f"{stamp}.json").write_text(json.dumps(ranked, ensure_ascii=False, indent=1),
                                            encoding="utf-8")
@@ -544,17 +654,19 @@ def main() -> None:
           f"Temas: {', '.join(t['name'] for t in themes)}",
           f"Últimos {days} dias · vídeos ≥ {min_dur // 60} min{' · só podcast' if fmt == 'podcast' else ''}"
           f" · {len(vids)} analisados",
-          "", "heat = views/dia · outlier = views ÷ mediana do canal (>1 = acima do normal) · "
+          "", "heat = views/dia (média desde a publicação) · agora = views/dia medidas desde a última busca "
+          "(~ = estimado) · tendência = agora ÷ heat · outlier = views ÷ típico do canal na mesma idade · "
           "perm = permissão de corte (config)", "",
-          "| # | Vídeo | Canal | Tema | Idade | Views | Heat/dia | Outlier | Likes% | Duração | Produto | Heatmap | Perm |",
-          "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+          "| # | Vídeo | Canal | Tema | Idade | Views | Heat/dia | Agora/dia | Tendência | Outlier | Likes% | Duração | Produto | Heatmap | Perm |",
+          "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     tname = {t["id"]: t["name"] for t in themes}
     for i, v in enumerate(ranked, 1):
         title = v["title"].replace("|", "/").replace("[", "(").replace("]", ")")[:70]
         chan = v["channel"].replace("|", "/").strip()
         md.append(f"| {i} | [{title}]({v['url']}) | {chan} | "
                   f"{', '.join(tname[t] for t in v['themes'])} | {v['age_days']}d | "
-                  f"{_fmt_n(v['views'])} | {_fmt_n(v['heat'])} | {v['outlier'] or '-'} | "
+                  f"{_fmt_n(v['views'])} | {_fmt_n(v['heat'])} | {'' if v['vel_measured'] else '~'}{_fmt_n(v['vel'])} | "
+                  f"{v['trend'] if v['trend'] is not None else '-'} | {v['outlier'] or '-'} | "
                   f"{v['like_rate']} | {fmt_ts(v['duration'])} | "
                   f"{', '.join(v['product_hits'][:3]) or '-'} | {'sim' if v['heatmap'] else '-'} | "
                   f"{v['permission']} |")

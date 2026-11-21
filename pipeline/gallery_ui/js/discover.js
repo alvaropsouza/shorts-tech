@@ -357,11 +357,12 @@ function card(v, rank) {
       <div class="ch"><span>${esc(v.channel)} · ${fmtAge(v.age_days || 0)}</span><span class="perm3" role="group" aria-label="Permissão de corte do canal">${p3}</span></div>
       <div class="stats">
         <div><b>${fmtN(v.views)}</b><span>views</span></div>
-        <div><b>${fmtN(v.heat)}</b><span>/dia</span></div>
+        ${v.vel_measured ? `<div title="Views por dia medidas desde a busca anterior (média desde a publicação: ${fmtN(v.heat)}/dia)"><b>${fmtN(v.vel)}</b><span>/dia agora</span></div>`
+          : `<div title="Média desde a publicação; o ritmo de agora aparece a partir da próxima busca"><b>${fmtN(v.heat)}</b><span>/dia</span></div>`}
         <div class="${out >= 3 ? 'up' : ''}"><b>${out ? (out >= 10 ? Math.round(out) : out.toLocaleString('pt-BR', {maximumFractionDigits: 1})) + '×' : '–'}</b><span>× canal</span></div>
       </div>
       <div class="tags">${multiTheme() ? (v.vtheme ? `<span class="tag theme" title="Cortes deste vídeo seguem o perfil deste tema">para: ${esc(themeName(v.vtheme))}</span>`
-        : (v.themes || []).map(t => `<span class="tag theme">${esc(themeName(t))}</span>`).join('')) : ''}${v.dev ? '<span class="tag via" title="Voltado para quem programa: perde posição no ranking">público dev</span>' : ''}${(v.product_hits || []).slice(0, 4).map(h => `<span class="tag">produto: ${esc(h)}</span>`).join('')}${v.via ? `<span class="tag via">${esc(v.via)}</span>` : ''}</div>
+        : (v.themes || []).map(t => `<span class="tag theme">${esc(themeName(t))}</span>`).join('')) : ''}${v.trend != null && v.trend >= 1 ? '<span class="tag up" title="Ganhando views mais rápido agora do que na média: ainda subindo">subindo</span>' : v.trend != null && v.trend <= 0.25 ? '<span class="tag via" title="Ritmo de agora bem abaixo da média: o pico já passou">esfriando</span>' : ''}${v.dev ? '<span class="tag via" title="Voltado para quem programa: perde posição no ranking">público dev</span>' : ''}${(v.product_hits || []).slice(0, 4).map(h => `<span class="tag">produto: ${esc(h)}</span>`).join('')}${v.via ? `<span class="tag via">${esc(v.via)}</span>` : ''}</div>
       ${vstate(v)}
       <div class="vacts">
         ${prep ? `<button class="btn ghost sm" data-va="cancel">${v.job.kind === 'shorts' ? 'Cancelar geração' : 'Cancelar preparo'}</button><button class="linkbtn" data-va="log">ver log</button>`

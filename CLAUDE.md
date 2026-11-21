@@ -54,7 +54,12 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
   Auto-reinício: watcher de gallery.py/common.py; com código novo e nenhuma tarefa rodando, testa
   `--selftest` e reinicia sozinho (log em `work/.gallery.log`; `--no-reload` desliga); UI mostra banner.
 - `pipeline/discover.py` (config `discover.json`) → `work/discover/<data>.md|json`: ranking de
-  vídeos-fonte em alta (heat = views/dia, outlier vs mediana do canal). Skill `/trends` interpreta.
+  vídeos-fonte em alta. Nota = velocidade *atual* (`vel`: Δviews/dia entre buscas, histórico em
+  `work/discover/history.json`, semeado dos rankings salvos; sem leitura anterior ≈ heat/2) + outlier corrigido
+  pela idade (views ÷ mediana do canal × √(idade/14 d); mediana pula os 3 uploads mais novos, exige ≥ 5) ou,
+  sem base, views ÷ inscritos. `trend` = vel ÷ heat (card: "subindo" ≥ 1, "esfriando" ≤ 0,25). Canais de
+  cortes (nome com corte/clip/trechos) saem (`skip_cuts_channels`), máx. `per_channel` (2) por canal/tema.
+  Skill `/trends` interpreta.
   Foco = podcast: `discover.json` → `"format": "podcast"` (busca ganha "podcast" se a palavra-chave não
   cita o formato; vídeo de busca só entra se título/canal/tags/descrição parecem podcast: podcast, *cast,
   ep./#nº, entrevista, convidado...; canal monitorado não passa pelo filtro) + `min_duration` 1200 (20 min).
