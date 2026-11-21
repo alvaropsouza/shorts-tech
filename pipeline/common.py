@@ -7,6 +7,8 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -40,10 +42,76 @@ COOKIES_FILE = ROOT / "cookies.txt"
 BOT_CHECK = "Sign in to confirm"
 
 
+_cookie_snap: dict = {}
+_cookie_lock = threading.Lock()
+
+
+def _cookies_snapshot() -> str | None:
+    with _cookie_lock:
+        return _cookies_snapshot_locked()
+
+
+def _cookies_snapshot_locked() -> str | None:
+    """Private, validated copy of cookies.txt for this process.
+
+    yt-dlp writes the cookie jar back to `cookiefile` when each YoutubeDL closes. With several
+    instances in parallel (discover.py workers, gallery + prepare) they raced on the same file and
+    one would read it half-written ("does not look like a Netscape format cookies file"). Each
+    process now reads/writes its own copy; the user's cookies.txt is never rewritten.
+    """
+    import atexit
+    import tempfile
+    try:
+        st = COOKIES_FILE.stat()
+    except OSError:
+        return None
+    if st.st_size == 0:
+        return None
+    key = (st.st_mtime_ns, st.st_size)
+    if _cookie_snap.get("key") == key and Path(_cookie_snap["path"]).exists():
+        return _cookie_snap["path"]
+    from yt_dlp.cookies import YoutubeDLCookieJar
+    data = None
+    for _ in range(5):  # the user may be saving a new export right now
+        tmp = None
+        try:
+            raw = COOKIES_FILE.read_bytes()
+            fd, tmp = tempfile.mkstemp(prefix="yt-cookies-", suffix=".txt")
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(raw)
+            YoutubeDLCookieJar(tmp).load()
+            data = tmp
+            break
+        except Exception:
+            if tmp:
+                try:
+                    os.unlink(tmp)
+                except Exception:
+                    pass
+            time.sleep(0.4)
+    if not data:
+        print("[cookies] cookies.txt inválido (não é formato Netscape) — seguindo sem login",
+              file=sys.stderr)
+        return None
+    old = _cookie_snap.get("path")
+    _cookie_snap.update(key=key, path=data)
+    if old:
+        try:
+            os.unlink(old)
+        except Exception:
+            pass
+    if not _cookie_snap.get("atexit"):
+        _cookie_snap["atexit"] = True
+        atexit.register(lambda: _cookie_snap.get("path") and os.path.exists(_cookie_snap["path"])
+                        and os.unlink(_cookie_snap["path"]))
+    return data
+
+
 def ydl_auth() -> dict:
     """Extra yt-dlp options with the user's YouTube cookies, when configured."""
-    if COOKIES_FILE.exists() and COOKIES_FILE.stat().st_size > 0:
-        return {"cookiefile": str(COOKIES_FILE)}
+    snap = _cookies_snapshot()
+    if snap:
+        return {"cookiefile": snap}
     browser = os.environ.get("YT_COOKIES_BROWSER", "").strip()
     if browser:
         return {"cookiesfrombrowser": (browser,)}
