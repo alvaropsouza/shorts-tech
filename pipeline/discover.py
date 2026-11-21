@@ -53,8 +53,12 @@ BOT_LIMIT = 3        # this many "not a bot" refusals → stop hammering and giv
 
 
 class _Log:
-    """yt-dlp logger: stays quiet but counts the anti-bot refusals."""
+    """yt-dlp logger: stays quiet but notes this request's anti-bot refusal / unavailable error.
+    `bot` (class-wide) counts refusals that no fallback could get past."""
     bot = 0
+
+    def __init__(self):
+        self.saw_bot = self.saw_unavail = False
 
     def debug(self, msg): pass
     def info(self, msg): pass
@@ -62,11 +66,45 @@ class _Log:
 
     def error(self, msg):
         if BOT_CHECK in msg:
-            _Log.bot += 1
+            self.saw_bot = True
+        elif re.search(r"indispon[ií]vel|unavailable|Tente de novo mais tarde|try again later", msg, re.I):
+            self.saw_unavail = True
 
 
 def blocked() -> bool:
     return _Log.bot >= BOT_LIMIT
+
+
+# Public metadata doesn't need login, and a logged-in session YouTube has flagged answers
+# "Vídeo indisponível. Tente de novo mais tarde" for every video. So: anonymous first, the
+# cookies only when YouTube asks for login (then cookies first for the rest of the run).
+_AUTH = {"prefer_cookies": False}
+
+
+def _extract(url: str, **extra) -> dict | None:
+    has_cookies = bool(ydl_auth())
+    order = [True, False] if _AUTH["prefer_cookies"] else [False, True]
+    if not has_cookies:
+        order = [False]
+    for use in order:
+        lg = _Log()
+        with _ydl(lg, use, **extra) as y:
+            r = y.extract_info(url, download=False)
+        if r:
+            return r
+        if not use and not lg.saw_bot:
+            return None  # anonymous failed for a real reason (private, removed): cookies won't help
+        if not use and lg.saw_bot:
+            _AUTH["prefer_cookies"] = True
+        if use and not lg.saw_bot and not lg.saw_unavail:
+            return None
+        if use and lg.saw_unavail and not _AUTH.get("warned"):
+            _AUTH["warned"] = True
+            log("[cookies] o YouTube recusou a sessão do cookies.txt (\"indisponível\") — "
+                "seguindo sem login; exporte cookies novos se a busca pedir login")
+    if lg.saw_bot:
+        _Log.bot += 1
+    return None
 
 CONFIG = ROOT / "discover.json"
 OUT_DIR = WORK / "discover"
@@ -149,12 +187,103 @@ def log(msg: str) -> None:
     print(msg, flush=True)
 
 
-def _ydl(**extra):
+def _ydl(logger, cookies: bool, **extra):
     import yt_dlp
 
     return yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "skip_download": True,
-                             "ignoreerrors": True, "logger": _Log(),
-                             "sleep_interval_requests": 0.5, **ydl_auth(), **extra})
+                             "ignoreerrors": True, "logger": logger,
+                             "sleep_interval_requests": 0.5, **(ydl_auth() if cookies else {}),
+                             **extra})
+
+
+FAILS: list[str] = []  # requests that raised: logged and skipped, the run goes on
+
+
+def _safe(what: str, fn, *args, default=None):
+    """One search/channel/video failing (bad cookies, network blip, yt-dlp bug) must not kill
+    the whole run: log it, skip that item, keep the rest."""
+    try:
+        return fn(*args)
+    except Exception as e:
+        FAILS.append(explain(e))
+        if len(FAILS) <= 5:
+            log(f"[aviso] {what}: pulado ({FAILS[-1]})")
+        return default
+
+
+def explain(e: BaseException | str) -> str:
+    """Plain-Portuguese reason for an exception (shown in the gallery's task drawer)."""
+    s = f"{type(e).__name__}: {e}" if isinstance(e, BaseException) else str(e)
+    if "CookieLoadError" in s or "Netscape format" in s:
+        return "cookies.txt ilegível — exporte de novo (formato Netscape)"
+    if BOT_CHECK in s:
+        return "o YouTube pediu login (anti-robô) — salve um cookies.txt novo ou espere algumas horas"
+    if re.search(r"getaddrinfo|Name or service not known|NameResolution|No route to host|"
+                 r"Network is unreachable|ConnectionError|ConnectionReset|RemoteDisconnected", s, re.I):
+        return "sem conexão com o YouTube (internet caiu?)"
+    if re.search(r"timed? ?out", s, re.I):
+        return "o YouTube demorou demais para responder"
+    if re.search(r"HTTP Error 429|Too Many Requests", s):
+        return "muitas requisições seguidas (429) — espere um pouco"
+    if re.search(r"HTTP Error 5\d\d", s):
+        return "o YouTube está com erro no servidor — tente mais tarde"
+    if "JSONDecodeError" in s and "discover.json" in s:
+        return "discover.json com erro de sintaxe"
+    return s.splitlines()[-1][:200] if s.strip() else "erro desconhecido"
+
+
+# ---------------------------------------------------------------- cache
+# Metadata already fetched (views move, so it expires): a search re-run after a failure, or a
+# second niche sharing videos, doesn't hit YouTube again for the same video/channel.
+CACHE_FILE = OUT_DIR / "cache.json"
+DETAILS_TTL = 3 * 3600      # views/dia muda rápido: 3 h
+MEDIAN_TTL = 24 * 3600      # mediana do canal muda devagar: 1 dia
+_cache: dict = {"details": {}, "medians": {}}
+
+
+def cache_load() -> None:
+    try:
+        d = json.loads(CACHE_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        return
+    now = time.time()
+    for k, ttl in (("details", DETAILS_TTL), ("medians", MEDIAN_TTL)):
+        _cache[k] = {i: e for i, e in (d.get(k) or {}).items()
+                     if isinstance(e, dict) and now - e.get("t", 0) < ttl}
+
+
+def cache_save() -> None:
+    try:
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
+        tmp = CACHE_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(_cache, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(CACHE_FILE)
+    except OSError:
+        pass
+
+
+def cached_details(vid: str) -> dict | None:
+    hit = _cache["details"].get(vid)
+    if hit:
+        return dict(hit["v"])
+    d = _safe(f"vídeo {vid}", details, vid)
+    if d:  # copy: main() adds sets (_themes/_queries) to the returned dict
+        _cache["details"][vid] = {"t": time.time(), "v": dict(d)}
+    return d
+
+
+def cached_median(url: str) -> float | None:
+    hit = _cache["medians"].get(url)
+    if hit:
+        return hit["m"]
+    ups = _safe(f"canal {url}", channel_uploads, url, 15, default=None)
+    if ups is None:
+        return None
+    views = [u["views"] for u in ups if u.get("views")]
+    m = statistics.median(views) if views else None
+    if m:
+        _cache["medians"][url] = {"t": time.time(), "m": m}
+    return m
 
 
 def _window(days: int) -> int:
@@ -165,8 +294,7 @@ def _window(days: int) -> int:
 def search(query: str, days: int, limit: int) -> list[dict]:
     url = ("https://www.youtube.com/results?search_query=" + urllib.parse.quote(query)
            + "&sp=" + SP_BY_WINDOW[_window(days)])
-    with _ydl(extract_flat=True, playlistend=limit) as y:
-        r = y.extract_info(url, download=False) or {}
+    r = _extract(url, extract_flat=True, playlistend=limit) or {}
     return [{"id": e["id"], "duration": e.get("duration"), "via": f"busca: {query}"}
             for e in (r.get("entries") or []) if e and e.get("id")]
 
@@ -176,8 +304,7 @@ def channel_uploads(url: str, limit: int) -> list[dict]:
     url = url.rstrip("/")
     if not url.endswith("/videos"):
         url += "/videos"
-    with _ydl(extract_flat=True, playlistend=limit) as y:
-        r = y.extract_info(url, download=False) or {}
+    r = _extract(url, extract_flat=True, playlistend=limit) or {}
     return [{"id": e["id"], "duration": e.get("duration"), "views": e.get("view_count")}
             for e in (r.get("entries") or []) if e and e.get("id")]
 
@@ -187,8 +314,7 @@ def details(vid: str) -> dict | None:
     if blocked():
         return None
     time.sleep(random.uniform(0.3, 1.2))  # spread requests: a burst is what triggers the bot check
-    with _ydl(extractor_args={"youtube": {"lang": ["pt"]}}) as y:
-        e = y.extract_info(f"https://www.youtube.com/watch?v={vid}", download=False)
+    e = _extract(f"https://www.youtube.com/watch?v={vid}", extractor_args={"youtube": {"lang": ["pt"]}})
     if not e:
         return None
     return {
@@ -299,7 +425,7 @@ def main() -> None:
     cands: dict[str, dict] = {}
     qfound: dict[str, int] = {}
     for i, (q, qt) in enumerate(queries.items(), 1):
-        found = search(format_query(q, fmt), days, per_query)
+        found = _safe(f"busca '{q}'", search, format_query(q, fmt), days, per_query, default=[])
         qfound[q] = len(found)
         log(f"[busca {i}/{len(queries)}] '{q}': {len(found)} vídeos")
         for c in found:
@@ -308,7 +434,7 @@ def main() -> None:
             cd.setdefault("queries", set()).add(q)
     medians: dict[str, float] = {}  # channel url/name -> median views of recent uploads
     for i, ch in enumerate(channels, 1):
-        ups = channel_uploads(ch["url"], 15)
+        ups = _safe(f"canal {ch.get('name', ch['url'])}", channel_uploads, ch["url"], 15, default=[])
         views = [u["views"] for u in ups if u.get("views")]
         log(f"[canal {i}/{len(channels)}] {ch.get('name', ch['url'])}: {len(ups)} vídeos")
         if views:
@@ -317,13 +443,19 @@ def main() -> None:
             cands.setdefault(u["id"], {**u, "via": f"canal: {ch.get('name', '')}", "themes": set()}
                              )["themes"].update(ch["_themes"])
 
+    if not cands and FAILS:  # tudo falhou: não é "nada em alta", é erro
+        raise RuntimeError(FAILS[-1])
     long_ids = [k for k, c in cands.items() if (c.get("duration") or min_dur) >= min_dur]
     log(f"[candidatos] {len(cands)} únicos, {len(long_ids)} longos (≥ {min_dur // 60} min)")
 
     # 2. full metadata (parallel)
     vids: list[dict] = []
+    cache_load()
+    hits = sum(1 for i in long_ids if i in _cache["details"])
+    if hits:
+        log(f"[cache] {hits}/{len(long_ids)} vídeos já consultados nas últimas {DETAILS_TTL // 3600} h")
     with ThreadPoolExecutor(WORKERS) as ex:
-        for n, d in enumerate(ex.map(details, long_ids), 1):
+        for n, d in enumerate(ex.map(cached_details, long_ids), 1):
             if d:
                 d["via"] = cands[d["id"]].get("via", "")
                 d["_themes"] = cands[d["id"]]["themes"]
@@ -331,6 +463,7 @@ def main() -> None:
                 vids.append(d)
             if n % 10 == 0 or n == len(long_ids):
                 log(f"[detalhes] {n}/{len(long_ids)}")
+    cache_save()
     if blocked():
         sys.exit(f"[detalhes] ERRO: {BOT_HELP}")
     now = datetime.now(timezone.utc).timestamp()
@@ -364,11 +497,12 @@ def main() -> None:
     need = {v["channel_url"] for v in by_heat.values() if v["channel_url"]} - set(medians)
     if need:
         log(f"[baseline] média de {len(need)} canais...")
+        need = list(need)
         with ThreadPoolExecutor(WORKERS) as ex:
-            for url, ups in zip(need, ex.map(lambda u: channel_uploads(u, 15), need)):
-                views = [u["views"] for u in ups if u.get("views")]
-                if views:
-                    medians[url] = statistics.median(views)
+            for url, m in zip(need, ex.map(cached_median, need)):
+                if m:
+                    medians[url] = m
+        cache_save()
     # monitored channels are keyed by their configured url; map by channel name too
     for ch in channels:
         for v in vids:
@@ -432,8 +566,18 @@ def main() -> None:
         md.append(f"| {q} | {st['found']} | {st['eligible']} | {st['eligible'] - st['on_topic']} | {st['ranked']} |")
     out = OUT_DIR / f"{stamp}.md"
     out.write_text("\n".join(md) + "\n", encoding="utf-8")
+    if FAILS:
+        log(f"[aviso] {len(FAILS)} consulta(s) falharam e foram puladas")
     log(f"\nPRONTO em {time.time() - t0:.0f}s: {out}")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (SystemExit, KeyboardInterrupt):
+        raise
+    except BaseException as e:  # traceback for the log, then one plain line the gallery shows
+        import traceback
+        traceback.print_exc()
+        log(f"ERRO: {str(e) if type(e) is RuntimeError else explain(e)}")
+        sys.exit(1)

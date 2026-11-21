@@ -65,6 +65,11 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
   (lembrado no navegador) + nichos prontos (`PRESETS` em discover.js com buscas, filtro `keywords`, `profile` e `hashtags`; viram tema no 1º clique); palavras-chave
   (= `queries`) em painel recolhível "N palavras-chave" (cada uma mostra quantos vídeos pôs no ranking e ⚠ se o filtro barrou ≥ metade; sugestões de pares de
   palavras dos títulos em alta); "ajustes avançados" abre o form completo (filtro, perfil, canais).
+  discover.py consulta o YouTube sem login primeiro (sessão marcada responde "Vídeo indisponível") e só usa
+  cookies se pedir login; busca/canal/vídeo que falha é pulado (`[aviso]`), não derruba a busca; última linha
+  `ERRO: <motivo>` → `reason` no job (gaveta/Descobrir; "Tentar de novo" refaz a busca). Cache de detalhes 3 h
+  e mediana de canal 24 h em `work/discover/cache.json`. `common.ydl_auth` entrega cópia do cookies.txt por
+  thread (yt-dlp regrava o cookiefile ao fechar; o original nunca é escrito).
   discover.py grava `work/discover/stats/<data>.json` (por busca: found/eligible/on_topic/ranked) + tabela
   "Buscas" no .md. `product_goal` por tema (% de cortes produto; padrão 30) → meta do card "publicados" e
   `theme.json` p/ o /shorts. Busca diária: `discover.json` → `"auto": {"on", "hour"}`, thread da galeria

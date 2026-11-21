@@ -582,6 +582,22 @@ class Job:
             else:
                 os.kill(int(self.pid), 9)
 
+    def reason(self) -> str | None:
+        """Why a failed job failed, in one plain line: the script's own "ERRO: ..." line, or the
+        exception at the end of a traceback translated (the last raw line is often just
+        `SomeError: failed to load cookies`)."""
+        if self.status != "error":
+            return None
+        lines = list(self.lines)[-60:]
+        for l in reversed(lines):
+            m = re.search(r"\bERRO:\s*(.+)", l)
+            if m:
+                return m[1].strip()[:240]
+        exc = next((l for l in reversed(lines) if re.match(r"^[\w.]+(Error|Exception)\b", l.strip())), None)
+        if exc:
+            return _plain_error(exc)
+        return None
+
     def summary(self, tail: int = 1) -> dict:
         prog = None
         if self.status == "running":
@@ -590,7 +606,33 @@ class Job:
                 "started": self.started, "ended": self.ended, "rc": self.rc,
                 "lines": list(self.lines)[-tail:], "bot": self.bot, "limited": self.limited,
                 "attempt": self.attempt, "max_tries": MAX_TRIES, "retry_at": self.retry_at,
-                "vid": self.meta.get("vid"), "clip": self.meta.get("clip"), "progress": prog}
+                "vid": self.meta.get("vid"), "clip": self.meta.get("clip"), "progress": prog,
+                "reason": self.reason()}
+
+
+def _plain_error(line: str) -> str:
+    """Last line of a Python traceback → something a person can act on."""
+    s = line.strip()
+    if "CookieLoadError" in s or "Netscape format" in s:
+        return "cookies.txt ilegível — exporte de novo (formato Netscape)"
+    if BOT_MARK in s:
+        return "o YouTube pediu login (anti-robô)"
+    if re.search(r"getaddrinfo|NameResolution|ConnectionError|ConnectionReset|RemoteDisconnected|"
+                 r"Network is unreachable", s, re.I):
+        return "sem conexão com a internet"
+    if re.search(r"timed? ?out", s, re.I):
+        return "demorou demais para responder (timeout)"
+    if re.search(r"HTTP Error 429|Too Many Requests", s):
+        return "muitas requisições seguidas (429) — espere um pouco"
+    if "JSONDecodeError" in s:
+        return "arquivo JSON com erro de sintaxe"
+    if re.search(r"MemoryError|out of memory", s, re.I):
+        return "faltou memória"
+    if "No space left" in s or "Errno 28" in s:
+        return "disco cheio"
+    if "PermissionError" in s:
+        return "arquivo em uso ou sem permissão: " + s.split(":", 1)[-1].strip()[:160]
+    return s[:240]
 
 
 DL_RE = re.compile(r"\[download\] (?P<name>[^:]+): +(?P<pct>\d+)% de (?P<size>[^·]+)·[^·]+·\s*(?:faltam|ETA) (?P<left>\S+)")
@@ -883,6 +925,8 @@ def job_log(key: str) -> dict:
 
 def job_retry(key: str) -> dict:
     j = JOBS.get(key)
+    if j and j.kind == "discover" and j.status in ("error", "cancelled"):
+        return _add_job(Job(j.key, j.kind, j.cmd, j.title))  # mesma busca, mesmos temas
     if not j or j.status != "waiting":
         raise ApiError("essa tarefa não está esperando nova tentativa")
     j.requeue()

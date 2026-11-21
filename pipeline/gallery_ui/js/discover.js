@@ -25,7 +25,7 @@ export async function loadDisc(run) {
   if (finished) {
     D.keepRun = false;
     if (d.job.status === 'ok') { toast('Busca concluída'); return loadDisc(); }
-    toast(d.job.status === 'cancelled' ? 'Busca cancelada' : 'A busca falhou: veja o log', {error: d.job.status === 'error'});
+    toast(d.job.status === 'cancelled' ? 'Busca cancelada' : (d.job.reason ? 'A busca falhou: ' + d.job.reason : 'A busca falhou: veja o log'), {error: d.job.status === 'error'});
   }
   renderDisc();
   notifyHot(d);
@@ -66,7 +66,7 @@ function renderDisc() {
   $('#dCancel').hidden = !busy; $('#dLog').hidden = !j;
   const line = $('#dJob');
   line.textContent = j ? (busy ? (j.lines[0] || 'começando…') : j.status === 'ok' ? '' : j.status === 'cancelled' ? 'busca cancelada'
-    : j.bot ? 'o YouTube bloqueou a busca (anti-robô): veja o selo de login' : 'a busca falhou') : '';
+    : j.bot ? 'o YouTube bloqueou a busca (anti-robô): veja o selo de login' : 'a busca falhou' + (j.reason ? ': ' + j.reason : '')) : '';
   line.classList.toggle('err', !!j && j.status === 'error');
   line.title = line.textContent;
   $$('.chip[data-df]').forEach(b => b.setAttribute('aria-pressed', String(!!D.f[b.dataset.df])));

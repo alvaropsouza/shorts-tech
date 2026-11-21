@@ -91,10 +91,10 @@ function taskHtml(j) {
   const pctv = pr.overall ?? pr.pct;
   const line = j.status === 'waiting' ? (j.limited ? `Limite do Claude: roda de novo às ${hhmm(j.retry_at)}` : `Nova tentativa às ${hhmm(j.retry_at)} (${j.attempt + 1}/${j.max_tries})`)
     : j.status === 'running' ? (pr.label ? `${pr.label}${pr.pct != null ? ` ${pr.pct}%` : ''}${pr.left ? ` · faltam ${pr.left}` : ''}` : (j.lines || [])[0] || 'começando…')
-    : j.status === 'error' ? (j.bot ? 'O YouTube pediu login (anti-robô)' : (j.lines || [])[0] || '')
+    : j.status === 'error' ? (j.bot ? 'O YouTube pediu login (anti-robô)' : j.reason || (j.lines || [])[0] || '')
     : j.ended ? `terminou às ${hhmm(j.ended)}${j.started ? ` · levou ${fmtLen(j.ended - j.started)}` : ''}` : '';
   const canOpen = j.vid && srcOf(j.vid)?.clips.length;
-  const retry = j.status === 'waiting' || (j.status === 'error' && ['render', 'shorts', 'prepare'].includes(j.kind));
+  const retry = j.status === 'waiting' || (j.status === 'error' && ['render', 'shorts', 'prepare', 'discover'].includes(j.kind));
   return `<div class="task${running(j) ? '' : ' done'}" data-key="${esc(j.key)}">
     <div class="tt"><span class="k">${KIND[j.kind] || j.kind}</span><b title="${esc(j.title)}">${esc(j.title || j.key)}</b><span class="pill ${cls}">${label}</span></div>
     ${line ? `<div class="ln" title="${esc(line)}">${esc(line)}</div>` : ''}
@@ -125,7 +125,7 @@ $('#taskList').addEventListener('click', async e => {
     if (a === 'open') { toggleTasks(false); return openSource(j.vid, j.kind === 'render' ? j.clip : null); }
     if (a === 'cancel') { await api('/api/jobs/cancel', {key: j.key}); toast('Tarefa cancelada'); }
     else if (a === 'retry') {
-      if (j.status === 'waiting') await api('/api/jobs/retry', {key: j.key});
+      if (j.status === 'waiting' || j.kind === 'discover') await api('/api/jobs/retry', {key: j.key});
       else if (j.kind === 'render') { const c = S.list.find(x => x.source.id === j.vid && x.id === j.clip); if (c) rerenderOne(c); else await api('/api/rerender', {source: j.vid, clip: j.clip}); }
       else if (j.kind === 'shorts') await api('/api/shorts/run', {id: j.vid});
       else if (j.kind === 'prepare') await api('/api/prepare', {id: j.vid});

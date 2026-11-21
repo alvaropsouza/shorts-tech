@@ -42,8 +42,16 @@ COOKIES_FILE = ROOT / "cookies.txt"
 BOT_CHECK = "Sign in to confirm"
 
 
-_cookie_snap: dict = {}
+_cookie_snaps: dict[int, dict] = {}  # thread id -> {"key", "path"}
 _cookie_lock = threading.Lock()
+
+
+def _cookie_cleanup() -> None:
+    for s in list(_cookie_snaps.values()):
+        try:
+            os.unlink(s["path"])
+        except Exception:
+            pass
 
 
 def _cookies_snapshot() -> str | None:
@@ -52,15 +60,17 @@ def _cookies_snapshot() -> str | None:
 
 
 def _cookies_snapshot_locked() -> str | None:
-    """Private, validated copy of cookies.txt for this process.
+    """Private, validated copy of cookies.txt for this thread.
 
     yt-dlp writes the cookie jar back to `cookiefile` when each YoutubeDL closes. With several
-    instances in parallel (discover.py workers, gallery + prepare) they raced on the same file and
-    one would read it half-written ("does not look like a Netscape format cookies file"). Each
-    process now reads/writes its own copy; the user's cookies.txt is never rewritten.
+    instances in parallel (discover.py's worker threads, gallery + prepare) sharing one file, one
+    would read it while another was rewriting it ("does not look like a Netscape format cookies
+    file"). Each thread now reads/writes its own copy; the user's cookies.txt is never rewritten.
     """
     import atexit
     import tempfile
+    tid = threading.get_ident()
+    _cookie_snap = _cookie_snaps.setdefault(tid, {})
     try:
         st = COOKIES_FILE.stat()
     except OSError:
@@ -90,6 +100,7 @@ def _cookies_snapshot_locked() -> str | None:
                     pass
             time.sleep(0.4)
     if not data:
+        _cookie_snaps.pop(tid, None)
         print("[cookies] cookies.txt inválido (não é formato Netscape) — seguindo sem login",
               file=sys.stderr)
         return None
@@ -100,10 +111,9 @@ def _cookies_snapshot_locked() -> str | None:
             os.unlink(old)
         except Exception:
             pass
-    if not _cookie_snap.get("atexit"):
-        _cookie_snap["atexit"] = True
-        atexit.register(lambda: _cookie_snap.get("path") and os.path.exists(_cookie_snap["path"])
-                        and os.unlink(_cookie_snap["path"]))
+    if not _cookie_snaps.get(0):
+        _cookie_snaps[0] = {"path": ""}  # marker: cleanup registered
+        atexit.register(_cookie_cleanup)
     return data
 
 
