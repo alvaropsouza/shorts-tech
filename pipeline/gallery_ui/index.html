@@ -16,6 +16,9 @@
 <body data-view="home">
 <header class="bar">
   <a class="brand" href="#" id="homeLink">Mesa de corte</a>
+  <div class="prof" id="prof">
+    <button class="profbtn" id="profBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="profMenu" title="Perfil (canal) ativo: trocar ou editar"></button>
+  </div>
   <div class="crumbs deskonly">
     <button class="btn quiet sm" id="backBtn" title="Voltar para a lista de vídeos (Esc)">← Vídeos</button>
     <span class="srcname" id="srcName"></span>
@@ -95,7 +98,6 @@
 <section class="home" id="home" aria-label="Vídeos">
   <form class="addurl" id="addUrl" autocomplete="off">
     <input type="url" id="urlIn" placeholder="Cole um link do YouTube para preparar (vídeo, youtu.be, live…)" aria-label="Link do YouTube" required>
-    <select class="sel" id="urlTheme" aria-label="Tema (canal) dos cortes" title="Os cortes seguem o perfil deste tema" hidden></select>
     <label title="Baixa em 720p: cerca de metade do tamanho e do tempo. Para Shorts 9:16 a perda é pequena."><input type="checkbox" id="q720"> 720p</label>
     <button class="btn ghost" value="prep" title="Só baixa e transcreve">Só preparar</button>
     <button class="btn" value="cut" title="Baixa, transcreve e o Claude escolhe e renderiza os cortes sozinho">Preparar e cortar</button>
@@ -122,7 +124,7 @@
       <button class="linkbtn" id="dLog" hidden>ver log</button>
       <button class="linkbtn" id="dCancel" hidden>cancelar</button>
       <span class="dniche" id="dThemes"></span>
-      <label class="autochk" title="A galeria busca sozinha uma vez por dia (no nicho escolhido) e avisa quando aparece vídeo bombando"><input type="checkbox" id="dAuto"> todo dia<select id="dAutoH" aria-label="Hora da busca diária" hidden></select></label>
+      <label class="autochk" title="A galeria busca sozinha uma vez por dia (para este perfil) e avisa quando aparece vídeo bombando"><input type="checkbox" id="dAuto"> todo dia<select id="dAutoH" aria-label="Hora da busca diária" hidden></select></label>
       <select class="sel" id="dDays" aria-label="Período"><option value="7">últimos 7 dias</option><option value="14">últimos 14 dias</option><option value="30">últimos 30 dias</option></select>
       <button class="btn" id="dRunBtn">Buscar agora</button>
     </div>
@@ -130,7 +132,6 @@
   <div class="dkw" id="dKw" hidden></div>
   <div class="dkw" id="dCh" hidden></div>
   <div class="dfilters" role="group" aria-label="Filtros">
-    <select class="sel" id="dTf" aria-label="Mostrar tema" hidden></select>
     <button class="chip" data-df="hideCut" aria-pressed="false">Esconder já cortados</button>
     <button class="chip" data-df="onlyOk" aria-pressed="false">Só com permissão</button>
     <button class="chip" data-df="product" aria-pressed="false">Com produto</button>
@@ -203,21 +204,26 @@
 
 <dialog id="blDlg">
   <h2>Canais bloqueados</h2>
-  <p class="meta-sub">Vídeos destes canais não aparecem no Descobrir e as buscas não os consideram.</p>
+  <p class="meta-sub">Vídeos destes canais não aparecem no Descobrir deste perfil e as buscas dele não os consideram.</p>
   <ul class="titems" id="blList"></ul>
   <div class="actions"><form method="dialog"><button class="btn">Fechar</button></form></div>
 </dialog>
 
 <dialog id="themeDlg">
-  <h2 id="thTitle">Nichos</h2>
+  <h2 id="thTitle">Perfis</h2>
   <div id="thList">
-    <p class="meta-sub">Cada nicho tem suas palavras-chave (buscas no YouTube), filtro de assunto e perfil de corte.</p>
+    <p class="meta-sub">Um perfil por canal seu. Cada um tem seus vídeos e cortes, busca de vídeos em alta, canais, bloqueios e perfil de corte.</p>
     <ul class="titems" id="thItems"></ul>
-    <div class="actions"><button class="btn ghost" id="thNew">Novo nicho</button><form method="dialog"><button class="btn">Fechar</button></form></div>
+    <div class="actions"><button class="btn ghost" id="thNew">Novo perfil</button><form method="dialog"><button class="btn">Fechar</button></form></div>
   </div>
   <form id="thForm" hidden>
-    <label class="f" for="thName">Nome</label>
-    <input class="field" id="thName" maxlength="60" placeholder="ex.: Finanças pessoais" required>
+    <p class="meta-sub" id="thIntro" hidden>Crie um perfil para cada canal seu. Tudo fica separado por perfil (vídeos, cortes, busca, canais, bloqueios) e você troca no canto de cima, como quem troca de conta.</p>
+    <label class="f" for="thName">Nome do perfil</label>
+    <input class="field" id="thName" maxlength="60" placeholder="ex.: Finanças Sem Drama" required>
+    <label class="f" for="thYt">Link do seu canal <small>(opcional: traz a foto do canal para o perfil)</small></label>
+    <input class="field" id="thYt" maxlength="200" placeholder="youtube.com/@seucanal">
+    <label class="f" for="thTpl" id="thTplL">Começar de um modelo <small>(preenche palavras-chave, filtro, perfil de corte e hashtags; dá para mudar tudo)</small></label>
+    <select class="field" id="thTpl"></select>
     <label class="f" for="thQ">Palavras-chave <small>(uma por linha; cada uma vira uma busca no YouTube)</small></label>
     <textarea class="field" id="thQ" placeholder="educação financeira podcast&#10;como investir&#10;renda extra"></textarea>
     <label class="f" for="thK">Palavras do assunto <small>(separadas por vírgula; o vídeo precisa citar uma no título, tags ou descrição; vazio = sem filtro)</small></label>
@@ -225,13 +231,11 @@
     <label class="check" id="thTechL"><input type="checkbox" id="thTech"> Usar o filtro embutido de tecnologia (quando não há palavras)</label>
     <label class="f" for="thP">Perfil do canal para o /shorts <small>(público, tom, o que vira corte, o que evitar, produtos; vazio = perfil padrão de tecnologia da skill)</small></label>
     <textarea class="field" id="thP" placeholder="Público: adultos 25–45 que querem organizar o dinheiro, sem jargão de mercado.&#10;Tom: direto, números concretos em R$, nada de promessa de ficar rico.&#10;Vira corte: erro comum com dinheiro, dica prática, história de quem quebrou ou virou o jogo.&#10;Evitar: recomendação de ativo específico, política partidária.&#10;Produtos: livros de finanças, planners, apps (só quando citados)."></textarea>
-    <label class="f" for="thH">Hashtags do canal <small>(entram em todo corte deste tema)</small></label>
+    <label class="f" for="thH">Hashtags do canal <small>(entram em todo corte deste perfil)</small></label>
     <input class="field" id="thH" placeholder="#financas #dinheiro #educacaofinanceira">
     <label class="f" for="thG">Meta de cortes de produto <small>(% dos cortes, ao longo do tempo; 0 = canal sem venda; vazio = 30)</small></label>
     <input class="field" id="thG" type="number" min="0" max="100" step="5" placeholder="30">
-    <label class="f">Canais monitorados neste tema <small>(os uploads recentes entram na busca)</small></label>
-    <div class="chans" id="thCh"></div>
-    <div class="actions"><button type="button" class="btn ghost" id="thBack">Voltar</button><button class="btn go" id="thSave">Salvar nicho</button></div>
+    <div class="actions"><button type="button" class="btn ghost" id="thBack">Voltar</button><button class="btn go" id="thSave">Salvar perfil</button></div>
   </form>
 </dialog>
 

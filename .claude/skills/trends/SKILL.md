@@ -10,21 +10,22 @@ Você é o editor de pauta do canal (nicho **tech e produtividade**, monetizado 
 afiliados do YouTube Shopping — ver memória `canal-estrategia-afiliados` e a skill
 `/shorts`). Os scripts levantam os números; **você** julga o que vale virar Short.
 
-Entrada do usuário: `$ARGUMENTS` (opcional: janela em dias, temas extras).
+Entrada do usuário: `$ARGUMENTS` (opcional: janela em dias, perfil, buscas extras).
 
 ## 1. Rodar a descoberta
 ```
-.venv/Scripts/python.exe -u pipeline/discover.py                      # usa discover.json
+.venv/Scripts/python.exe -u pipeline/discover.py                      # perfil ativo
 .venv/Scripts/python.exe -u pipeline/discover.py --days 7
 .venv/Scripts/python.exe -u pipeline/discover.py --query "teclado mecânico" --query "home office"
-.venv/Scripts/python.exe -u pipeline/discover.py --list-themes             # temas do config
-.venv/Scripts/python.exe -u pipeline/discover.py --theme tecnologia        # só esse(s) tema(s)
+.venv/Scripts/python.exe -u pipeline/discover.py --list-profiles           # perfis (* = ativo)
+.venv/Scripts/python.exe -u pipeline/discover.py --profile meu-canal       # outro perfil
 ```
 Leva ~2 min (rode em background e aguarde a notificação). Defina `PYTHONUTF8=1`.
-Saída: `work/discover/<data>.md` (tabela) e `.json` (dados completos).
-Config em `discover.json` (raiz): temas (`themes`: buscas + filtro de assunto de cada nicho/canal
-do usuário; cada vídeo do ranking traz `themes`), canais monitorados com `permission`
-(`sim` / `nao` / `?`), janela, mínimo de views, idiomas.
+Saída: `work/discover/<perfil>/<data>.md` (tabela) e `.json` (dados completos).
+Config em `discover.json` (raiz): `profiles` (um por canal do usuário: buscas, filtro de assunto,
+canais escolhidos, só-meus-canais, bloqueados, perfil de corte), `active`, `channels` (permissão de
+corte por canal-fonte: `sim` / `nao` / `?`, vale para todos os perfis), janela, mínimo de views, idiomas.
+Julgue pelo **perfil** que rodou (público e assunto vêm do texto `profile` dele; sem texto = tech geral).
 
 ## 2. Ler e julgar
 Leia o `.md` e o `.json`. Métricas:
@@ -48,8 +49,8 @@ Para cada vídeo promissor, avalie (o script não sabe isso — você sabe):
   idade, heat, outlier, por que vale (1 linha), tipo provável (`conteudo`/`produto`),
   permissão.
 - Uma linha por descartado relevante do topo do ranking ("#3 é economia, não tech").
-- Sugestões para o config: canais novos que apareceram bem (para monitorar), buscas
-  que só trouxeram ruído, temas que surgiram e merecem busca própria.
+- Sugestões para o perfil: canais que apareceram bem (para "meus canais"), buscas
+  que só trouxeram ruído, assuntos que surgiram e merecem palavra-chave.
 - Próximo passo pronto: `/shorts <url>` do melhor candidato.
 - Lembrete curto: confirmar permissão do canal antes de publicar cortes.
 

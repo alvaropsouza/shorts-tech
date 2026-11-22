@@ -294,48 +294,99 @@ def save_json(path: Path, data) -> None:
     Path(path).write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-# ---------------------------------------------------------------- discover themes
-DEFAULT_THEME = "tecnologia"
+# ---------------------------------------------------------------- profiles (one per channel of yours)
+DISCOVER_CFG = ROOT / "discover.json"
+DISCOVER_DIR = WORK / "discover"
+AUTO_DEFAULT = {"on": False, "hour": 8}
 
 
 def slug(text: str) -> str:
     import unicodedata
 
     s = unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore").decode().lower()
-    return re.sub(r"[^a-z0-9]+", "-", s).strip("-") or "tema"
+    return re.sub(r"[^a-z0-9]+", "-", s).strip("-") or "perfil"
 
 
-def discover_themes(cfg: dict) -> list[dict]:
-    """Search themes from discover.json. Each theme: id, name, queries (YouTube searches),
-    keywords (topic filter: a video passes if title/tags/description mention one; empty = no
-    filter), filter="tech" (the built-in tech regex), dev_penalty, on (selected by default).
-    Legacy config (top-level "queries") becomes a single "tecnologia" theme."""
-    raw = cfg.get("themes")
-    if not raw:
-        raw = [{"id": DEFAULT_THEME, "name": "Tecnologia", "queries": cfg.get("queries", []),
-                "filter": "tech", "dev_penalty": cfg.get("dev_penalty", 8), "on": True}]
+def save_discover_cfg(cfg: dict) -> None:
+    """Keep discover.json readable: one source channel per line; never write a broken file."""
+    chans = cfg.get("channels", [])
+    body = {k: v for k, v in cfg.items() if k != "channels"}
+    txt = json.dumps(body, ensure_ascii=False, indent=2)
+    lines = ",\n".join("    " + json.dumps(c, ensure_ascii=False) for c in chans)
+    txt = txt[:-2] + (",\n" if body else "\n") + '  "channels": [\n' + lines + ("\n" if chans else "") + "  ]\n}\n"
+    json.loads(txt)
+    DISCOVER_CFG.write_text(txt, encoding="utf-8")
+
+
+def _migrate_themes(cfg: dict) -> dict:
+    """Old config (niches in "themes") → profiles, starting from zero: the old file is kept as
+    discover.themes-backup.json, the source-channel list keeps only name/url/permission, and
+    rankings made before profiles move to work/discover/_antigo/."""
+    import shutil
+
+    bak = ROOT / "discover.themes-backup.json"
+    if not bak.exists():
+        shutil.copy2(DISCOVER_CFG, bak)
+    for k in ("themes", "auto", "queries", "dev_penalty"):
+        cfg.pop(k, None)
+    cfg["channels"] = [{k: c[k] for k in ("name", "url", "permission") if k in c}
+                       for c in cfg.get("channels", []) if c.get("name")]
+    cfg["profiles"] = []
+    cfg.pop("active", None)
+    old = DISCOVER_DIR / "_antigo"
+    olds = list(DISCOVER_DIR.glob("20*")) + [DISCOVER_DIR / n for n in ("stats", "hidden.json")
+                                              if (DISCOVER_DIR / n).exists()]
+    for f in olds:
+        old.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(f), str(old / f.name))
+    save_discover_cfg(cfg)
+    return cfg
+
+
+def load_discover_cfg() -> dict:
+    """discover.json (global search settings + profiles), migrated from niches on first read."""
+    try:
+        cfg = json.loads(DISCOVER_CFG.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        cfg = {}
+    if "profiles" not in cfg and ("themes" in cfg or "queries" in cfg):
+        cfg = _migrate_themes(cfg)
+    cfg.setdefault("profiles", [])
+    return cfg
+
+
+def profiles(cfg: dict) -> list[dict]:
+    """Normalized profiles: each one is a channel of yours with its own search (queries,
+    keywords topic filter or filter="tech", dev_penalty, only_channels, channels = hand-picked
+    source channels), blocked channels, daily search (auto) and /shorts profile text/hashtags."""
     out, seen = [], set()
-    for t in raw:
-        tid = t.get("id") or slug(t.get("name", ""))
-        if tid in seen:
+    for p in cfg.get("profiles") or []:
+        pid = p.get("id") or slug(p.get("name", ""))
+        if pid in seen:
             continue
-        seen.add(tid)
-        out.append({**t, "id": tid, "name": t.get("name") or tid,
-                    "queries": [q.strip() for q in t.get("queries", []) if str(q).strip()],
-                    "keywords": [k.strip() for k in t.get("keywords", []) if str(k).strip()],
-                    "on": t.get("on", True)})
+        seen.add(pid)
+        out.append({**p, "id": pid, "name": p.get("name") or pid,
+                    "queries": [q.strip() for q in p.get("queries", []) if str(q).strip()],
+                    "keywords": [k.strip() for k in p.get("keywords", []) if str(k).strip()],
+                    "channels": [c for c in p.get("channels", []) if isinstance(c, dict) and c.get("url")],
+                    "blocked": [c for c in p.get("blocked", []) if isinstance(c, dict)],
+                    "auto": {**AUTO_DEFAULT, **(p.get("auto") or {})}})
     return out
 
 
-def channel_themes(ch: dict, themes: list[dict]) -> list[str]:
-    """Themes a monitored channel belongs to ("themes" in its entry; default = first theme)."""
-    ids = [t["id"] for t in themes]
-    own = [x for x in (ch.get("themes") or []) if x in ids]
-    return own or ids[:1]
+def active_profile(cfg: dict, pid: str | None = None) -> dict | None:
+    ps = profiles(cfg)
+    want = pid or cfg.get("active")
+    return next((p for p in ps if p["id"] == want), None) or (None if pid else (ps[0] if ps else None))
+
+
+def profile_dir(pid: str) -> Path:
+    """work/discover/<profile>: rankings, stats and discarded videos of that profile."""
+    return DISCOVER_DIR / pid
 
 
 def video_theme_id(vid: str) -> str | None:
-    """Theme a source video is being cut for (work/<id>/theme.json), if one was chosen."""
+    """Profile (channel of yours) a source video belongs to (work/<id>/theme.json)."""
     p = WORK / vid / "theme.json"
     try:
         return json.loads(p.read_text(encoding="utf-8")).get("id") or None
@@ -344,7 +395,7 @@ def video_theme_id(vid: str) -> str | None:
 
 
 def write_video_theme(vid: str, theme: dict) -> None:
-    """Snapshot of the theme's channel profile for /shorts (refreshed on every generation)."""
+    """Owner profile + snapshot of its /shorts profile text (refreshed on every generation)."""
     d = WORK / vid
     d.mkdir(parents=True, exist_ok=True)
     save_json(d / "theme.json", {"id": theme["id"], "name": theme.get("name", theme["id"]),

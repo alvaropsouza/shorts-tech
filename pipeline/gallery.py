@@ -40,8 +40,9 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from collections import deque  # noqa: E402
 
-from common import (COOKIES_FILE, OUTPUT, ROOT, WORK, channel_themes, cookies_status,  # noqa: E402
-                    discover_themes, slug, video_theme_id, write_video_theme)
+from common import (AUTO_DEFAULT, COOKIES_FILE, OUTPUT, ROOT, WORK, active_profile,  # noqa: E402
+                    cookies_status, load_discover_cfg, profile_dir, profiles, save_discover_cfg, slug,
+                    video_theme_id, write_video_theme)
 
 UI = Path(__file__).resolve().parent / "gallery_ui"
 TRASH = OUTPUT / ".lixeira"
@@ -111,7 +112,7 @@ def save_status(out_dir: Path, status: dict[str, str]) -> None:
 
 
 def permissions() -> dict[str, str]:
-    cfg = _load(ROOT / "discover.json", {})
+    cfg = load_discover_cfg()
     return {c.get("name", "").strip().lower(): c.get("permission", "?") for c in cfg.get("channels", [])}
 
 
@@ -145,9 +146,13 @@ def _audio_rate(f: Path) -> int | None:
 
 
 def collect() -> list[dict]:
+    """Sources with cuts of the active profile (videos without a profile show in every profile)."""
     perm = permissions()
+    cfg = load_discover_cfg()
+    act, ids = active_id(cfg), {p["id"] for p in profiles(cfg)}
     sources = []
-    dirs = [p for p in OUTPUT.iterdir() if p.is_dir() and not p.name.startswith(".")]
+    dirs = [p for p in OUTPUT.iterdir() if p.is_dir() and not p.name.startswith(".")
+            and _owner_visible(p.name, act, ids)]
     for out_dir in sorted(dirs, key=lambda p: p.stat().st_mtime, reverse=True):
         vid = out_dir.name
         results = _load(out_dir / "results.json", {})
@@ -402,8 +407,6 @@ def set_kind(source, clip, value) -> dict:
 PY = sys.executable
 PIPE = Path(__file__).resolve().parent
 DISCOVER_DIR = WORK / "discover"
-DISCOVER_CFG = ROOT / "discover.json"
-HIDDEN = DISCOVER_DIR / "hidden.json"
 VID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 # Modo eco (padrão; SHORTS_ECO=0 desliga): tarefas em prioridade baixa (o Windows dá a vez para
@@ -985,25 +988,16 @@ def auto_thumbs(vid: str, out_dir: Path, missing: list[str]) -> None:
         pass
 
 
-def discover_run(days=None, themes=None, title="Buscar vídeos em alta") -> dict:
-    cmd = [PY, str(PIPE / "discover.py")]
+def discover_run(days=None, pid=None, title="Buscar vídeos em alta") -> dict:
+    """Search of one profile (default: the active one) → work/discover/<profile>/."""
+    cfg = _channels_cfg()
+    p = _profile(cfg, pid)
+    cmd = [PY, str(PIPE / "discover.py"), "--profile", p["id"]]
     if days:
         cmd += ["--days", str(int(days))]
-    if themes is not None:
-        cfg = _channels_cfg()
-        all_t = discover_themes(cfg)
-        pick = [t for t in all_t if t["id"] in set(map(str, themes))]
-        if not pick:
-            raise ApiError("escolha pelo menos um tema")
-        for t in all_t:  # a seleção vira o padrão (também para o discover.py na linha de comando)
-            t["on"] = t in pick
-        cfg["themes"] = all_t
-        cfg.pop("queries", None)
-        _save_cfg(cfg)
-        for t in pick:
-            cmd += ["--theme", t["id"]]
-        title += ": " + ", ".join(t["name"] for t in pick)
-    return _add_job(Job("discover", "discover", cmd, title))
+    if title == "Buscar vídeos em alta":
+        title += f": {p['name']}"
+    return _add_job(Job(f"discover:{p['id']}", "discover", cmd, title))
 
 
 URL_ID_RE = re.compile(r"(?:[?&]v=|youtu\.be/|/shorts/|/live/|/embed/|/v/)([A-Za-z0-9_-]{11})")
@@ -1031,30 +1025,23 @@ def _after_prepare(job: Job) -> None:
             job.lines.append(f"Não deu para gerar os cortes: {e}")
 
 
-def _theme(tid) -> dict | None:
-    if not tid:
-        return None
-    t = next((x for x in discover_themes(_channels_cfg()) if x["id"] == tid), None)
-    if t is None:
-        raise ApiError(f"tema desconhecido: {tid}")
-    return t
-
-
-def set_video_theme(vid, tid) -> dict:
-    """Which theme (= target channel) this video is cut for; /shorts follows its profile."""
+def set_video_profile(vid, pid=None) -> dict:
+    """Which profile (= channel of yours) this video belongs to (default: the active one);
+    /shorts follows that profile's text and the video shows only in its lists."""
     vid = parse_vid(vid)
-    t = _theme(tid)
-    if t is None:
-        (WORK / vid / "theme.json").unlink(missing_ok=True)
-    else:
-        write_video_theme(vid, t)
-    return {"ok": True}
+    p = active_profile(_channels_cfg(), pid or None)
+    if p is None:
+        if pid:
+            raise ApiError(f"perfil desconhecido: {pid}")
+        return {"ok": True}
+    write_video_theme(vid, p)
+    return {"ok": True, "profile": p["id"]}
 
 
-def prepare_run(vid=None, title="", max_height=None, url=None, then_shorts=False, theme=None) -> dict:
+def prepare_run(vid=None, title="", max_height=None, url=None, then_shorts=False) -> dict:
     vid = parse_vid(url if url else vid)
-    if theme:
-        set_video_theme(vid, theme)
+    if not video_theme_id(vid) or not (WORK / vid / "words.json").exists():
+        set_video_profile(vid)  # vídeo novo entra no perfil ativo
     if (WORK / vid / "words.json").exists():  # already prepared: nothing to download
         if then_shorts:
             return shorts_run(vid)
@@ -1158,10 +1145,10 @@ def shorts_job(vid: str) -> Job:
     claude = shutil.which("claude") or shutil.which("claude.exe") or "claude"
     prompt = f"/shorts https://www.youtube.com/watch?v={vid}"
     tid = video_theme_id(vid)
-    t = next((x for x in discover_themes(_channels_cfg()) if x["id"] == tid), None) if tid else None
-    if t:  # perfil atual do tema (pode ter sido editado depois do preparo)
+    t = active_profile(_channels_cfg(), tid) if tid else None
+    if t:  # texto atual do perfil (pode ter sido editado depois do preparo)
         write_video_theme(vid, t)
-        prompt += f" (tema: {t['name']}; perfil do canal em work/{vid}/theme.json)"
+        prompt += f" (perfil: {t['name']}; perfil do canal em work/{vid}/theme.json)"
     cmd = [claude, "-p", prompt,
            "--output-format", "stream-json", "--verbose",
            "--permission-mode", "dontAsk", "--allowedTools", SHORTS_TOOLS,
@@ -1171,10 +1158,10 @@ def shorts_job(vid: str) -> Job:
                logfile=WORK / vid / "shorts.jsonl", parse=shorts_parse, meta={"vid": vid})
 
 
-def shorts_run(vid, theme=None) -> dict:
+def shorts_run(vid) -> dict:
     vid = parse_vid(vid)
-    if theme:
-        set_video_theme(vid, theme)
+    if not video_theme_id(vid):
+        set_video_profile(vid)
     if not (shutil.which("claude") or shutil.which("claude.exe")):
         raise ApiError("não achei o Claude Code (comando claude) no PATH desta máquina")
     if _load(OUTPUT / vid / "results.json", {}):
@@ -1445,196 +1432,244 @@ def delete_source(source) -> dict:
     return {"ok": True, "freed": freed}
 
 
-# ---------- descobrir ----------
+# ---------- perfis (um por canal seu) + descobrir ----------
 
 def _channels_cfg() -> dict:
-    return _load(DISCOVER_CFG, {})
+    return load_discover_cfg()
 
 
 def _save_cfg(cfg: dict) -> None:
-    """Keep discover.json readable: one channel per line."""
-    chans = cfg.get("channels", [])
-    body = {k: v for k, v in cfg.items() if k != "channels"}
-    txt = json.dumps(body, ensure_ascii=False, indent=2)
-    lines = ",\n".join("    " + json.dumps(c, ensure_ascii=False) for c in chans)
-    txt = txt[:-2] + (',\n' if body else '\n') + '  "channels": [\n' + lines + "\n  ]\n}\n"
-    json.loads(txt)  # never write a broken config
-    DISCOVER_CFG.write_text(txt, encoding="utf-8")
+    save_discover_cfg(cfg)
 
 
-def _monitorable(cfg: dict) -> list[dict]:
-    """Channels that can be crawled for a theme: known url and not blacklisted."""
-    return [c for c in cfg.get("channels", []) if c.get("url") and not c.get("block")]
+def _profile(cfg: dict, pid=None, required=True) -> dict | None:
+    """Profile `pid` (or the active one) as stored in cfg["profiles"] (mutable, for saving)."""
+    want = pid or (active_profile(cfg) or {}).get("id")
+    p = next((x for x in cfg.get("profiles", []) if (x.get("id") or slug(x.get("name", ""))) == want), None)
+    if p is None and required:
+        raise ApiError("crie um perfil primeiro" if not want else f"perfil desconhecido: {want}")
+    return p
 
 
-def themes_data(cfg: dict | None = None) -> list[dict]:
+def active_id(cfg: dict | None = None) -> str | None:
+    p = active_profile(cfg or _channels_cfg())
+    return p["id"] if p else None
+
+
+def _owner_visible(vid: str, act: str | None, ids: set[str]) -> bool:
+    """A video shows in the active profile's lists if it belongs to it (or to no profile at all)."""
+    own = video_theme_id(vid)
+    return act is None or own == act or own not in ids
+
+
+def profiles_data(cfg: dict | None = None) -> dict:
     cfg = cfg or _channels_cfg()
-    themes = discover_themes(cfg)
-    mon = [c for c in _monitorable(cfg) if c.get("monitor", True)]
-    for t in themes:
-        t["channels"] = [c["name"] for c in mon if t["id"] in channel_themes(c, themes)]
-    return themes
+    ps = profiles(cfg)
+    act = active_profile(cfg)
+    for p in ps:
+        p["channel_names"] = [c.get("name") or c["url"] for c in p["channels"]]
+    return {"profiles": ps, "active": act["id"] if act else None}
 
 
-def theme_save(d: dict) -> dict:
-    """Create or edit a theme: name, searches, topic keywords and monitored channels."""
+def _all_video_ids() -> set[str]:
+    ids = set()
+    for base in (WORK, OUTPUT):
+        if base.is_dir():
+            ids |= {d.name for d in base.iterdir() if d.is_dir() and VID_RE.match(d.name)}
+    return ids
+
+
+def _identity(url: str) -> dict:
+    """Name/id/avatar of your own channel (best effort; empty if YouTube refuses)."""
+    try:
+        import yt_dlp
+        with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "extract_flat": True,
+                               "playlistend": 1, "skip_download": True}) as y:
+            r = y.extract_info(url + "/videos", download=False) or {}
+    except Exception:  # noqa: BLE001
+        return {}
+    th = r.get("thumbnails") or []
+    av = next((t["url"] for t in th if t.get("id") == "avatar_uncropped"), None) \
+        or next((t["url"] for t in th if "avatar" in str(t.get("id"))), None)
+    return {"yt_name": r.get("channel") or r.get("uploader"), "yt_id": r.get("channel_id"), "avatar": av}
+
+
+def profile_save(d: dict) -> dict:
+    """Create or edit a profile (= one channel of yours): identity, search, /shorts profile text."""
     name = str(d.get("name") or "").strip()
-    queries = [q.strip() for q in d.get("queries") or [] if str(q).strip()]
-    keywords = [k.strip() for k in d.get("keywords") or [] if str(k).strip()]
     if not name:
-        raise ApiError("dê um nome ao tema")
-    only = d.get("only_channels")
+        raise ApiError("dê um nome ao perfil")
     cfg = _channels_cfg()
-    themes = discover_themes(cfg)
-    tid = str(d.get("id") or "")
-    t = next((x for x in themes if x["id"] == tid), None)
-    if only is None:
-        only = bool(t and t.get("only_channels"))
-    if not queries and not only:
-        raise ApiError("o tema precisa de pelo menos uma busca (ou use só os seus canais)")
-    if t is None:
-        tid, n = slug(name), 2
-        base = tid
-        while any(x["id"] == tid for x in themes):
-            tid, n = f"{base}-{n}", n + 1
-        t = {"id": tid, "on": True}
-        themes.append(t)
-    tags = [("#" + h.strip().lstrip("#")) for h in str(d.get("hashtags") or "").replace(",", " ").split() if h.strip("# ")]
-    t.update(name=name, queries=queries, keywords=keywords,
-             profile=str(d.get("profile") or "").strip(), hashtags=tags)
-    if only:  # buscas do YouTube desligadas: o ranking sai só dos canais escolhidos
-        t["only_channels"] = True
-    else:
-        t.pop("only_channels", None)
-    if "product_goal" in d:  # % de cortes de produto que o nicho mira (meta do card "publicados" e do /shorts)
+    ps = cfg.setdefault("profiles", [])
+    pid = str(d.get("id") or "")
+    p = _profile(cfg, pid, required=False) if pid else None
+    first = not ps
+    if p is None:
+        ids = {x.get("id") for x in ps}
+        pid, n = slug(name), 2
+        base = pid
+        while pid in ids:
+            pid, n = f"{base}-{n}", n + 1
+        p = {"id": pid}
+        ps.append(p)
+        cfg["active"] = pid  # perfil novo já entra "logado"
+    p["name"] = name
+    if "yt_url" in d:
+        raw = str(d.get("yt_url") or "").strip()
+        if not raw:
+            for k in ("yt_url", "yt_name", "yt_id", "avatar"):
+                p.pop(k, None)
+        else:
+            url = channel_url(raw)
+            if url != p.get("yt_url"):
+                p["yt_url"] = url
+                for k, v in _identity(url).items():
+                    if v:
+                        p[k] = v
+    for k in ("queries", "keywords"):
+        if k in d:
+            p[k] = [str(x).strip() for x in d.get(k) or [] if str(x).strip()]
+    if "profile" in d:
+        txt = str(d.get("profile") or "").strip()
+        if txt:
+            p["profile"] = txt
+        else:
+            p.pop("profile", None)
+    if "hashtags" in d:
+        tags = [("#" + h.strip().lstrip("#")) for h in str(d.get("hashtags") or "").replace(",", " ").split() if h.strip("# ")]
+        if tags:
+            p["hashtags"] = tags
+        else:
+            p.pop("hashtags", None)
+    if "product_goal" in d:  # % de cortes de produto que o perfil mira (meta do card "publicados" e do /shorts)
         g = d.get("product_goal")
         if g in (None, ""):
-            t.pop("product_goal", None)
+            p.pop("product_goal", None)
         else:
             try:
-                t["product_goal"] = max(0, min(100, int(g)))
+                p["product_goal"] = max(0, min(100, int(g)))
             except (TypeError, ValueError):
                 raise ApiError("meta de produto: número de 0 a 100")
-    if not t["profile"]:
-        t.pop("profile")
-    if not tags:
-        t.pop("hashtags")
-    if keywords:
-        t.pop("filter", None)  # palavras próprias substituem o filtro embutido de tecnologia
-    elif d.get("tech_filter"):
-        t["filter"] = "tech"
-    else:
-        t.pop("filter", None)
-    if "channels" in d:
-        want = {_norm(c) for c in d.get("channels") or []}
-        for c in _monitorable(cfg):
-            # fixa os temas de quem é monitorado (o padrão "1º tema" mudaria ao reordenar)
-            own = channel_themes(c, themes) if c.get("monitor", True) else []
-            own = [x for x in own if x != tid] + ([tid] if _norm(c.get("name")) in want else [])
-            if own:
-                c["themes"] = own
-                c.pop("monitor", None)
-            else:
-                c.pop("themes", None)
-                c["monitor"] = False
-    cfg["themes"] = themes
-    cfg.pop("queries", None)
-    cfg.pop("dev_penalty", None)
+    if "keywords" in d or "tech_filter" in d:
+        if p.get("keywords"):
+            p.pop("filter", None)  # palavras próprias substituem o filtro embutido de tecnologia
+        elif d.get("tech_filter"):
+            p["filter"] = "tech"
+        else:
+            p.pop("filter", None)
+    if "only_channels" in d:
+        if d.get("only_channels"):
+            if not p.get("channels"):
+                raise ApiError("adicione pelo menos um canal antes")
+            p["only_channels"] = True
+        else:
+            p.pop("only_channels", None)
     _save_cfg(cfg)
-    return {"ok": True, "id": tid, "themes": themes_data()}
+    adopted = 0
+    if first:  # o 1º perfil adota os vídeos que já existiam (eram de nichos antigos ou de nenhum)
+        for vid in _all_video_ids():
+            write_video_theme(vid, active_profile(cfg, pid))
+            adopted += 1
+    return {"ok": True, "id": pid, "adopted": adopted, **profiles_data()}
 
 
-def theme_delete(tid) -> dict:
+def profile_select(pid) -> dict:
+    """Switch the active profile ("log in" as that channel): lists, Descobrir and new videos follow it."""
     cfg = _channels_cfg()
-    themes = discover_themes(cfg)
-    if not any(t["id"] == tid for t in themes):
-        raise ApiError("tema não encontrado")
-    if len(themes) == 1:
-        raise ApiError("é o único tema: crie outro antes de apagar este")
-    rest = [t for t in themes if t["id"] != tid]
-    for c in _monitorable(cfg):
-        if c.get("monitor", True):
-            own = [x for x in channel_themes(c, themes) if x != tid]
-            if own:
-                c["themes"] = own
-            else:
-                c.pop("themes", None)
-                c["monitor"] = False
-    if not any(t["on"] for t in rest):
-        rest[0]["on"] = True
-    cfg["themes"] = rest
-    cfg.pop("queries", None)
-    cfg.pop("dev_penalty", None)
+    p = _profile(cfg, str(pid or ""))
+    cfg["active"] = p["id"]
     _save_cfg(cfg)
-    return {"ok": True, "themes": themes_data()}
+    return {"ok": True, **profiles_data(cfg)}
 
 
-def theme_select(tid) -> dict:
-    """The niche picked in the gallery becomes the default (on) one: discover.py and the daily search use it."""
+def profile_delete(pid, move_to=None) -> dict:
+    """Delete a profile; its videos move to `move_to` (or stay without profile = show everywhere)."""
     cfg = _channels_cfg()
-    themes = discover_themes(cfg)
-    if not any(t["id"] == tid for t in themes):
-        raise ApiError("tema não encontrado")
-    for t in themes:
-        t["on"] = t["id"] == tid
-    cfg["themes"] = themes
-    cfg.pop("queries", None)
+    p = _profile(cfg, str(pid or ""))
+    dest = _profile(cfg, str(move_to), required=True) if move_to else None
+    if dest and dest is p:
+        raise ApiError("escolha outro perfil para os vídeos")
+    cfg["profiles"] = [x for x in cfg["profiles"] if x is not p]
+    if cfg.get("active") == p["id"]:
+        cfg["active"] = (dest or {}).get("id") or (cfg["profiles"][0]["id"] if cfg["profiles"] else None)
+        if not cfg["active"]:
+            cfg.pop("active")
     _save_cfg(cfg)
-    return {"ok": True}
-
-
-AUTO_DEFAULT = {"on": False, "hour": 8}
+    moved = 0
+    for vid in _all_video_ids():
+        if video_theme_id(vid) == p["id"]:
+            if dest:
+                write_video_theme(vid, active_profile(cfg, dest["id"]))
+            else:
+                (WORK / vid / "theme.json").unlink(missing_ok=True)
+            moved += 1
+    return {"ok": True, "moved": moved, **profiles_data()}
 
 
 def discover_auto(d: dict) -> dict:
-    """Daily search: discover.json "auto" = {"on", "hour"}; runs once a day after that hour."""
+    """Daily search of the active profile: {"on", "hour"}; runs once a day after that hour."""
     cfg = _channels_cfg()
-    auto = {**AUTO_DEFAULT, **(cfg.get("auto") or {})}
+    p = _profile(cfg)
+    auto = {**AUTO_DEFAULT, **(p.get("auto") or {})}
     if "on" in d:
         auto["on"] = bool(d["on"])
     if d.get("hour") is not None:
         auto["hour"] = max(0, min(23, int(d["hour"])))
-    cfg["auto"] = auto
+    p["auto"] = auto
     _save_cfg(cfg)
     return {"ok": True, "auto": auto}
 
 
+def _runs(pid: str) -> list[str]:
+    """Rankings of a profile (<data>_<hora>.json), newest first."""
+    d = profile_dir(pid)
+    return sorted((f.stem for f in d.glob("*.json") if re.fullmatch(r"\d{4}-\d{2}-\d{2}(_\d{4})?", f.stem)),
+                  reverse=True) if d.is_dir() else []
+
+
 def _auto_discover_loop() -> None:
-    """Every 10 min: if the daily search is on, past its hour, and nothing ran today, run it."""
+    """Every 10 min: each profile with its daily search on, past its hour and not run today, runs (one at a time)."""
     while True:
         time.sleep(600)
         try:
-            auto = {**AUTO_DEFAULT, **(_channels_cfg().get("auto") or {})}
+            cfg = _channels_cfg()
             now = datetime.now()
-            if not auto["on"] or now.hour < auto["hour"]:
-                continue
             today = now.strftime("%Y-%m-%d")
-            if any(p.stem.startswith(today) for p in DISCOVER_DIR.glob("*.json")):
+            if any(j.kind == "discover" and j.status in ("queued", "running", "waiting") for j in JOBS.values()):
                 continue
-            j = JOBS.get("discover")
-            if j and (j.status in ("queued", "running", "waiting") or (j.ended and time.time() - j.ended < 3 * 3600)):
-                continue  # rodando, ou falhou há pouco (não insistir de 10 em 10 min)
-            discover_run(title="Busca diária automática")
+            for p in profiles(cfg):
+                if not p["auto"]["on"] or now.hour < p["auto"]["hour"]:
+                    continue
+                if any(r.startswith(today) for r in _runs(p["id"])):
+                    continue
+                j = JOBS.get(f"discover:{p['id']}")
+                if j and j.ended and time.time() - j.ended < 3 * 3600:
+                    continue  # falhou há pouco: não insistir de 10 em 10 min
+                discover_run(pid=p["id"], title=f"Busca diária automática ({p['name']})")
+                break  # um por vez; o próximo perfil entra na volta seguinte
         except Exception as e:  # nunca derrubar a galeria por causa disso
             print(f"busca diária: {e}", flush=True)
 
 
 def discover_data(run=None) -> dict:
-    # só rankings (<data>_<hora>.json); history.json, cache.json e hidden.json moram na mesma pasta
-    runs = sorted((p.stem for p in DISCOVER_DIR.glob("*.json") if re.fullmatch(r"\d{4}-\d{2}-\d{2}(_\d{4})?", p.stem)),
-                  reverse=True)
-    stamp = run if run in runs else (runs[0] if runs else None)
-    items = _load(DISCOVER_DIR / f"{stamp}.json", []) if stamp else []
-    items = [v for v in items if isinstance(v, dict)] if isinstance(items, list) else []
-    hidden = set(_load(HIDDEN, []))
-    perm = {c.get("name", "").strip().lower(): c.get("permission", "?") for c in _channels_cfg().get("channels", [])}
-    blocked = blocked_channels()
-    items = [v for v in items if not _is_blocked(v, blocked)]
     cfg = _channels_cfg()
-    themes = themes_data(cfg)
+    pd = profiles_data(cfg)
+    p = active_profile(cfg)
+    if p is None:
+        return {"health": health(), "prepared": [], "blocked": [], "runs": [], "stamp": None, "items": [],
+                "job": None, "days": cfg.get("days", 14), "qstats": {}, "auto": dict(AUTO_DEFAULT), **pd}
+    pdir = profile_dir(p["id"])
+    runs = _runs(p["id"])
+    stamp = run if run in runs else (runs[0] if runs else None)
+    items = _load(pdir / f"{stamp}.json", []) if stamp else []
+    items = [v for v in items if isinstance(v, dict)] if isinstance(items, list) else []
+    hidden = set(_load(pdir / "hidden.json", []))
+    perm = {_norm(c.get("name")): c.get("permission", "?") for c in cfg.get("channels", [])}
+    blocked = p["blocked"]
+    items = [v for v in items if not _is_blocked(v, blocked)]
     for v in items:
         vid = v.get("id", "")
-        v["themes"] = v.get("themes") or [themes[0]["id"]]  # buscas antigas: um tema só (tech)
+        v["themes"] = [p["id"]]
         wd, od = WORK / vid, OUTPUT / vid
         v["channel"] = (v.get("channel") or "").strip()
         v["permission"] = perm.get(v["channel"].lower(), "?")
@@ -1646,12 +1681,12 @@ def discover_data(run=None) -> dict:
         job = _latest_job(vid)
         v["job"] = job.summary() if job else None
     _wake_on_new_cookies()
-    d = JOBS.get("discover")
-    return {"health": health(), "prepared": prepared_sources(), "blocked": [c.get("name") for c in blocked], "runs": runs, "stamp": stamp, "items": items, "job": d.summary(tail=1) if d else None,
-            "days": cfg.get("days", 14), "themes": themes,
-            "qstats": _load(DISCOVER_DIR / "stats" / f"{stamp}.json", {}) if stamp else {},
-            "auto": {**AUTO_DEFAULT, **(cfg.get("auto") or {})},
-            "channels": sorted(c["name"] for c in _monitorable(cfg) if c.get("name"))}
+    d = JOBS.get(f"discover:{p['id']}")
+    return {"health": health(), "prepared": prepared_sources(), "blocked": [c.get("name") for c in blocked],
+            "runs": runs, "stamp": stamp, "items": items, "job": d.summary(tail=1) if d else None,
+            "days": cfg.get("days", 14),
+            "qstats": _load(pdir / "stats" / f"{stamp}.json", {}) if stamp else {},
+            "auto": p["auto"], **pd}
 
 
 def _latest_job(vid: str) -> Job | None:
@@ -1669,7 +1704,11 @@ def prepared_sources() -> list[dict]:
         return out
     ids = {wd.name for wd in WORK.iterdir() if wd.is_dir() and not wd.name.startswith(".") and wd.name != "discover"}
     ids |= {j.meta.get("vid") for j in JOBS.values() if j.kind in ("prepare", "shorts") and j.meta.get("vid")}
+    cfg = load_discover_cfg()
+    act, pids = active_id(cfg), {p["id"] for p in profiles(cfg)}
     for vid in ids:
+        if not _owner_visible(vid, act, pids):
+            continue
         wd = WORK / vid
         words = wd / "words.json"
         job = _latest_job(vid)
@@ -1691,19 +1730,16 @@ def prepared_sources() -> list[dict]:
 
 
 def discover_hide(vid, hidden=True) -> dict:
-    DISCOVER_DIR.mkdir(parents=True, exist_ok=True)
-    h = set(_load(HIDDEN, []))
+    pdir = profile_dir(_profile(_channels_cfg())["id"])
+    pdir.mkdir(parents=True, exist_ok=True)
+    h = set(_load(pdir / "hidden.json", []))
     (h.add if hidden else h.discard)(str(vid))
-    _save(HIDDEN, sorted(h))
+    _save(pdir / "hidden.json", sorted(h))
     return {"ok": True}
 
 
 def _norm(name) -> str:
     return str(name or "").strip().lower()
-
-
-def blocked_channels() -> list[dict]:
-    return [c for c in _channels_cfg().get("channels", []) if c.get("block")]
 
 
 def _is_blocked(v: dict, blocked: list[dict]) -> bool:
@@ -1716,26 +1752,20 @@ def _is_blocked(v: dict, blocked: list[dict]) -> bool:
 
 
 def set_block(channel, blocked=True, url=None, channel_id=None) -> dict:
-    """Blacklist: the channel never shows up in Descobrir (and discover.py doesn't crawl it)."""
+    """Active profile's blacklist: the channel never shows up in its Descobrir."""
     name = str(channel).strip()
     if not name:
         raise ApiError("canal sem nome")
     cfg = _channels_cfg()
-    chans = cfg.setdefault("channels", [])
-    for c in chans:
-        if _norm(c.get("name")) == _norm(name):
-            break
-    else:
-        c = {"name": name, "url": url or "", "permission": "?", "monitor": False}
-        chans.append(c)
+    p = _profile(cfg)
+    bl = p.setdefault("blocked", [])
+    bl[:] = [c for c in bl if _norm(c.get("name")) != _norm(name)]
     if blocked:
-        c["block"] = True
-        if channel_id:
-            c["channel_id"] = channel_id
-        if url and not c.get("url"):
-            c["url"] = url
-    else:
-        c.pop("block", None)
+        bl.append({k: v for k, v in (("name", name), ("url", url), ("channel_id", channel_id)) if v})
+        # bloquear tira dos "meus canais" do perfil
+        p["channels"] = [c for c in p.get("channels", []) if _norm(c.get("name")) != _norm(name)]
+        if not p["channels"]:
+            p.pop("only_channels", None)
     _save_cfg(cfg)
     return {"ok": True}
 
@@ -1773,56 +1803,45 @@ def _resolve_channel(url: str) -> dict:
         name = r.get("channel") or r.get("uploader") or re.sub(r" - (Videos|Vídeos)$", "", r.get("title") or "")
         if name:
             return {"name": name.strip(), "channel_id": r.get("channel_id") or r.get("id")}
-        if not extra:
-            continue
     msg = str(last or "").splitlines()[0][:160] if last else ""
     raise ApiError("não achei esse canal no YouTube" + (f" ({msg})" if msg else ""))
 
 
 def channel_add(d: dict) -> dict:
-    """Hand-picked channel for a theme: its recent uploads enter every search of that theme."""
+    """Hand-picked source channel for the active profile: its recent uploads enter every search."""
     url = channel_url(d.get("url"))
     cfg = _channels_cfg()
-    themes = discover_themes(cfg)
-    tid = str(d.get("theme") or "")
-    if not any(t["id"] == tid for t in themes):
-        raise ApiError("tema não encontrado")
-    chans = cfg.setdefault("channels", [])
-    c = next((x for x in chans if x.get("url") and x["url"].rstrip("/").lower() == url.lower()), None)
+    p = _profile(cfg)
+    chans = p.setdefault("channels", [])
+    c = next((x for x in chans if x["url"].rstrip("/").lower() == url.lower()), None)
     if c is None:
-        info = _resolve_channel(url)
+        known = next((x for x in cfg.get("channels", []) if x.get("url", "").rstrip("/").lower() == url.lower()), None)
+        info = {"name": known["name"], "channel_id": known.get("channel_id")} if known else _resolve_channel(url)
         c = next((x for x in chans if _norm(x.get("name")) == _norm(info["name"])
                   or (info["channel_id"] and x.get("channel_id") == info["channel_id"])), None)
         if c is None:
-            c = {"name": info["name"], "url": url, "permission": "?"}
+            c = {"name": info["name"], "url": url}
             chans.append(c)
-        c["url"] = url
-        if info["channel_id"]:
+        if info.get("channel_id"):
             c["channel_id"] = info["channel_id"]
-    own = channel_themes(c, themes) if c.get("monitor", True) and not c.get("block") else []
-    c["themes"] = [x for x in own if x != tid] + [tid]
-    c.pop("monitor", None)
-    c.pop("block", None)  # escolher a dedo vale mais que um bloqueio antigo
+    p["blocked"] = [x for x in p.get("blocked", []) if _norm(x.get("name")) != _norm(c["name"])]
     _save_cfg(cfg)
-    return {"ok": True, "name": c["name"], "themes": themes_data(), "channels": sorted(x["name"] for x in _monitorable(cfg) if x.get("name"))}
+    return {"ok": True, "name": c["name"], **profiles_data()}
 
 
 def channel_remove(d: dict) -> dict:
-    """Take a channel out of a theme (it stays in discover.json with its permission)."""
+    """Take a hand-picked channel out of the active profile."""
     cfg = _channels_cfg()
-    themes = discover_themes(cfg)
-    tid, name = str(d.get("theme") or ""), _norm(d.get("name"))
-    c = next((x for x in cfg.get("channels", []) if _norm(x.get("name")) == name), None)
-    if c is None:
+    p = _profile(cfg)
+    name = _norm(d.get("name"))
+    before = len(p.get("channels", []))
+    p["channels"] = [c for c in p.get("channels", []) if _norm(c.get("name")) != name]
+    if len(p["channels"]) == before:
         raise ApiError("canal não encontrado")
-    own = [x for x in channel_themes(c, themes) if x != tid] if c.get("monitor", True) else []
-    if own:
-        c["themes"] = own
-    else:
-        c.pop("themes", None)
-        c["monitor"] = False
+    if not p["channels"]:
+        p.pop("only_channels", None)
     _save_cfg(cfg)
-    return {"ok": True, "themes": themes_data()}
+    return {"ok": True, **profiles_data()}
 
 
 def set_permission(channel, permission, url=None) -> dict:
@@ -1837,8 +1856,8 @@ def set_permission(channel, permission, url=None) -> dict:
         if c.get("name", "").strip().lower() == name.lower():
             c["permission"] = permission
             break
-    else:  # canal novo: guarda só a permissão; não entra no monitoramento
-        chans.append({"name": name, "url": url or "", "permission": permission, "monitor": False})
+    else:  # canal novo: só a permissão (vale para todos os perfis)
+        chans.append({"name": name, "url": url or "", "permission": permission})
     _save_cfg(cfg)
     return {"ok": True}
 
@@ -1916,8 +1935,8 @@ POST_ROUTES = {
     "/api/rerender": lambda d: rerender(d["source"], d["clip"]),
     "/api/rerender-all": lambda d: rerender_all(d["source"], d.get("include_published", False)),
     "/api/delete-source": lambda d: delete_source(d["source"]),
-    "/api/shorts/run": lambda d: shorts_run(d["id"], d.get("theme")),
-    "/api/video/theme": lambda d: set_video_theme(d["id"], d.get("theme")),
+    "/api/shorts/run": lambda d: shorts_run(d["id"]),
+    "/api/video/profile": lambda d: set_video_profile(d["id"], d.get("profile")),
     "/api/status": lambda d: set_status(d["source"], d["clip"], d["status"]),
     "/api/kind": lambda d: set_kind(d["source"], d["clip"], d["kind"]),
     "/api/delete": lambda d: delete(d["source"], d.get("clip")),
@@ -1926,18 +1945,18 @@ POST_ROUTES = {
     "/api/delete-work": lambda d: delete_work(d["source"]),
     "/api/delete-video": lambda d: delete_video(d["source"]),
     "/api/block": lambda d: set_block(d["channel"], d.get("blocked", True), d.get("url"), d.get("channel_id")),
-    "/api/discover/run": lambda d: discover_run(d.get("days"), d.get("themes")),
-    "/api/themes/save": theme_save,
+    "/api/discover/run": lambda d: discover_run(d.get("days")),
+    "/api/profiles/save": profile_save,
+    "/api/profiles/select": lambda d: profile_select(d["id"]),
+    "/api/profiles/delete": lambda d: profile_delete(d["id"], d.get("move_to")),
     "/api/channels/add": channel_add,
     "/api/channels/remove": channel_remove,
-    "/api/themes/delete": lambda d: theme_delete(d["id"]),
-    "/api/themes/select": lambda d: theme_select(d["id"]),
     "/api/discover/auto": discover_auto,
     "/api/discover/hide": lambda d: discover_hide(d["id"], d.get("hidden", True)),
     "/api/permission": lambda d: set_permission(d["channel"], d["permission"], d.get("url")),
     "/api/thumbs": lambda d: thumbs_run(d["source"], d.get("clip")),
     "/api/prepare": lambda d: prepare_run(d.get("id"), d.get("title", ""), d.get("max_height"),
-                                          d.get("url"), d.get("then_shorts", False), d.get("theme")),
+                                          d.get("url"), d.get("then_shorts", False)),
     "/api/jobs/cancel": lambda d: job_cancel(d["key"]),
     "/api/jobs/retry": lambda d: job_retry(d["key"]),
 }
@@ -1971,6 +1990,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, f.read_bytes(), ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""))
         if path == "/api/shorts":
             return self._json(collect())
+        if path == "/api/profiles":
+            return self._json(profiles_data())
         if path == "/api/discover":
             q = parse_qs(urlparse(self.path).query)
             return self._json(discover_data((q.get("run") or [None])[0]))

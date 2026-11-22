@@ -1,6 +1,6 @@
 // Tela inicial: colar link do YouTube e "Seus vídeos" (fontes já cortadas + preparadas sem cortes).
 import {$, esc, nn, fmtLen, fmtBytes, plural, api, toast, fail, copy, askNotify, store, ytUrl, running, setTitle, patch} from './util.js';
-import {S, D, UI, STATE_LABEL, multiTheme, themeName, themeOpts, pickTheme, allThemes, oldAudio, srcOf, productMix} from './state.js';
+import {S, D, UI, STATE_LABEL, oldAudio, srcOf, productMix} from './state.js';
 import {openSource} from './nav.js';
 import {deleteVideo, freeSource} from './desk.js';
 import {loadDisc, vstate} from './discover.js';
@@ -11,18 +11,7 @@ export const Q720 = () => $('#q720').checked;
 $('#q720').checked = store.get('shorts-q720', 0) === 1;
 $('#q720').onchange = () => store.set('shorts-q720', Q720() ? 1 : 0);
 
-function renderUrlTheme() {
-  const sel = $('#urlTheme'), ids = allThemes().map(t => t.id);
-  // escolhido aqui antes > nicho escolhido no Descobrir > 1º tema
-  let cur = sel.value || store.get('shorts-url-theme', '') || (D.sel || [])[0] || '';
-  if (!ids.includes(cur)) cur = ids[0] || '';
-  sel.hidden = !multiTheme();
-  patch(sel, themeOpts(cur));
-}
-$('#urlTheme').onchange = e => store.set('shorts-url-theme', e.target.value);
-
 export function renderHome() {
-  renderUrlTheme();
   const cut = S.data.filter(s => s.clips.length);
   const prepared = ((D.data && D.data.prepared) || []).filter(p => !cut.some(s => s.id === p.id));
   $('#mine').hidden = !cut.length && !prepared.length;
@@ -80,7 +69,7 @@ function cutCard(s) {
   const old = oldAudio(s);
   return `<div class="mcard${!rev && !apr ? ' done' : ''}" data-src="${esc(s.id)}">
     ${thumbImg(s.id).replace('<span class="th">', '<span class="th go" data-m="open" title="Abrir a mesa de corte">')}
-    <span class="bd"><span class="t go" data-m="open" title="Abrir: ${esc(s.title)}">${esc(s.title)}</span><span class="ch">${esc(s.channel)} · ${plural(s.clips.length, 'corte', 'cortes')}${multiTheme() && s.theme ? ' · ' + esc(themeName(s.theme)) : ''}</span>
+    <span class="bd"><span class="t go" data-m="open" title="Abrir: ${esc(s.title)}">${esc(s.title)}</span><span class="ch">${esc(s.channel)} · ${plural(s.clips.length, 'corte', 'cortes')}</span>
       <span class="st">${rev ? `<span class="pill revisar">${rev} a revisar</span>` : ''}${apr ? `<span class="pill aprovado">${apr} ${apr > 1 ? 'prontos' : 'pronto'}</span>` : ''}${pub ? `<span class="pill publicado">${pub} ${pub > 1 ? 'publicados' : 'publicado'}</span>` : ''}</span>
       <span class="strip">${s.clips.slice(0, 8).map(c => `<button class="mini st-${c.status}" data-m="clip" data-c="${c.id}" title="${esc(nn(c.id) + ' · ' + c.title)} (${STATE_LABEL[c.status].toLowerCase()})">${(c.thumbs || [])[0] ? `<img src="${c.thumbs[0].url}" alt="" loading="lazy">` : ''}</button>`).join('')}${s.clips.length > 8 ? `<span class="more">+${s.clips.length - 8}</span>` : ''}</span>
       ${old ? `<span class="ch warn">${old} com áudio antigo (96 kHz): abra e use ⋯ Vídeo › Renderizar de novo</span>` : ''}
@@ -96,7 +85,7 @@ function readyCard(p) {
     ${thumbImg(p.id)}
     <span class="bd"><span class="t" title="${esc(p.title)}">${esc(p.title)}</span><span class="ch">${esc(p.channel)}${p.channel ? ' · ' : ''}${p.duration ? fmtLen(p.duration) + ' · ' : ''}${what}</span>
       ${j ? vstate({...p, cuts: 0, job: j}) : ''}
-      <span class="acts">${multiTheme() && !busy ? `<select class="sel vth" data-vth aria-label="Tema (canal) dos cortes" title="Os cortes seguem o perfil deste tema">${themeOpts(pickTheme(p))}</select>` : ''}${acts}<span class="spacer"></span>${p.report && !busy ? '<button class="linkbtn" data-m="report">relatório</button>' : ''}<a class="linkbtn" href="${esc(p.url)}" target="_blank" rel="noopener">YouTube ↗</a>${busy ? '' : '<button class="linkbtn" data-m="del">Excluir</button>'}</span></span></div>`;
+      <span class="acts">${acts}<span class="spacer"></span>${p.report && !busy ? '<button class="linkbtn" data-m="report">relatório</button>' : ''}<a class="linkbtn" href="${esc(p.url)}" target="_blank" rel="noopener">YouTube ↗</a>${busy ? '' : '<button class="linkbtn" data-m="del">Excluir</button>'}</span></span></div>`;
 }
 $('#mGrid').addEventListener('click', async e => {
   const b = e.target.closest('[data-m],[data-va]'); if (!b) return;
@@ -115,18 +104,12 @@ $('#mGrid').addEventListener('click', async e => {
   if (m === 'log' && p && p.job) return openLog(p.job.key, p.title);
   if (m === 'report') return openReport(id, p ? p.title : id);
   try {
-    if (m === 'gen') { askNotify(); await api('/api/shorts/run', {id, theme: p ? pickTheme(p) : null}); toast('O Claude está escolhendo os cortes. Aviso quando acabar.'); }
+    if (m === 'gen') { askNotify(); await api('/api/shorts/run', {id}); toast('O Claude está escolhendo os cortes. Aviso quando acabar.'); }
     else if (m === 'cancel' && p && p.job) await api('/api/jobs/cancel', {key: p.job.key});
     else if (m === 'retry' && p && p.job) await api('/api/jobs/retry', {key: p.job.key});
     else if (m === 'reprep') { askNotify(); await api('/api/prepare', {id, title: p && p.title, max_height: Q720() ? 720 : null}); toast('Preparo iniciado'); }
   } catch (err) { return fail('Não deu', err); }
   loadDisc(); kickPoll();
-});
-$('#mGrid').addEventListener('change', async e => {
-  const sel = e.target.closest('[data-vth]'); if (!sel) return;
-  const id = sel.closest('.mcard').dataset.ready, p = ((D.data && D.data.prepared) || []).find(x => x.id === id);
-  try { await api('/api/video/theme', {id, theme: sel.value}); if (p) p.theme = sel.value; toast('Os cortes deste vídeo vão seguir o tema ' + themeName(sel.value)); }
-  catch (err) { fail('Não deu para trocar o tema', err); }
 });
 $('#mSort').onchange = e => { MSORT = e.target.value; store.set('shorts-msort', MSORT); renderHome(); };
 
@@ -142,7 +125,7 @@ $('#addUrl').addEventListener('submit', async e => {
   }
   askNotify();
   try {
-    await api('/api/prepare', {url, max_height: Q720() ? 720 : null, then_shorts: cut, theme: $('#urlTheme').value || null});
+    await api('/api/prepare', {url, max_height: Q720() ? 720 : null, then_shorts: cut});
     $('#urlIn').value = '';
     toast(cut ? 'Preparando; depois o Claude gera os cortes. Aviso quando acabar.' : 'Preparo iniciado');
   } catch (err) { return fail('Não deu', err); }

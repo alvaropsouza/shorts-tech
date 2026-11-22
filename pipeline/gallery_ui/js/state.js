@@ -7,8 +7,8 @@ export const STATE_LABEL = {revisar: 'A revisar', aprovado: 'Aprovado', publicad
 // S: cortes (GET /api/shorts). data = fontes com .clips; list = todos os cortes com .source
 export const S = {data: [], list: [], cur: null, filter: '', q: '', src: null, tab: store.get('shorts-tab', 'pub')};
 // D: descobrir (GET /api/discover) + filtros salvos
-export const D = {data: null, f: {hideCut: false, onlyOk: false, product: false, showHidden: false, theme: '', ...store.get('shorts-disc-f', {})},
-  timer: null, sel: null, keepRun: false};
+export const D = {data: null, f: {hideCut: false, onlyOk: false, product: false, showHidden: false, ...store.get('shorts-disc-f', {})},
+  timer: null, keepRun: false};
 export const UI = {view: 'home'};
 
 export const keyOf = c => `${c.source.id}/${c.id}`;
@@ -38,27 +38,26 @@ export function setData(data) {
   for (const s of data) for (const c of s.clips) { c.source = s; S.list.push(c); }
 }
 
-// temas (vêm do /api/discover)
-export const allThemes = () => (D.data && D.data.themes) || [];
-export const multiTheme = () => allThemes().length > 1;
-export const themeName = id => (allThemes().find(t => t.id === id) || {}).name || id;
-// tema para o qual o vídeo será cortado: o já escolhido, o filtro ativo, ou o 1º tema que achou o vídeo
-export const pickTheme = v => v.vtheme || v.theme || (D.f.theme && (v.themes || []).includes(D.f.theme) ? D.f.theme : (v.themes || [])[0]) || (allThemes()[0] || {}).id;
-// mistura produto/conteúdo dos cortes já decididos (aprovados/publicados) contra a meta de cada nicho
+// perfis: um por canal seu (GET /api/profiles; também vêm no /api/discover). O ativo filtra tudo no servidor.
+export const P = {list: [], active: null};
+export function setProfiles(d) { if (d && Array.isArray(d.profiles)) { P.list = d.profiles; P.active = d.active; } }
+export const allThemes = () => P.list;
+export const curProf = () => P.list.find(p => p.id === P.active) || null;
+export const profName = id => (P.list.find(p => p.id === id) || {}).name || id;
+// mistura produto/conteúdo dos cortes já decididos (aprovados/publicados) contra a meta do perfil
 // (product_goal; padrão 30). Com poucos cortes a % não diz nada: judged = false (não pinta de vermelho).
 export const MIX_MIN = 5;
-export const goalOf = s => { const t = allThemes().find(x => x.id === s.theme) || allThemes()[0]; return t && t.product_goal != null ? t.product_goal : 30; };
+export const goalOf = s => { const t = P.list.find(x => x.id === s.theme) || curProf(); return t && t.product_goal != null ? t.product_goal : 30; };
 export function productMix(clips) {
   const go = clips.filter(c => c.status !== 'revisar'), np = go.filter(c => c.kind === 'produto').length;
   if (!go.length) return null;
   const pct = Math.round(np / go.length * 100), goal = Math.round(go.reduce((n, c) => n + goalOf(c.source), 0) / go.length);
   return {n: go.length, np, pct, goal, judged: go.length >= MIX_MIN, off: go.length >= MIX_MIN && Math.abs(pct - goal) > 10};
 }
-export const themeOpts =sel => allThemes().map(t => `<option value="${esc(t.id)}"${t.id === sel ? ' selected' : ''}>${esc(t.name)}</option>`).join('');
 
 // passos da ficha feitos nesta máquina (conveniência local; o estado oficial fica no servidor)
 const DONE = new Set(store.get('shorts-done', []));
 export const isDone = (c, step) => DONE.has(keyOf(c) + ':' + step);
 export function setDone(c, step) { DONE.add(keyOf(c) + ':' + step); store.set('shorts-done', [...DONE]); }
 
-window.__mesa = {S, D, UI};  // depuração no console
+window.__mesa = {S, D, UI, P};  // depuração no console

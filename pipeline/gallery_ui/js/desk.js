@@ -1,6 +1,6 @@
 // Mesa de corte: lista de cortes do vídeo, player, barra de revisão, apagar, menu "⋯ Vídeo".
 import {$, $$, esc, errBox, nn, fmtDur, fmtBytes, plural, api, toast, fail, confirmBox, askNotify, reduced, active, showMenu, ytUrl} from './util.js';
-import {S, D, UI, STATE_LABEL, keyOf, find, srcOf, warnings, matches, visible, setData, oldAudio, productMix} from './state.js';
+import {S, D, UI, P, STATE_LABEL, keyOf, find, srcOf, warnings, matches, visible, setData, oldAudio, productMix} from './state.js';
 import {player, applyVol, stopPlayer} from './player.js';
 import {renderPanel, watchThumbs} from './sheet.js';
 import {openEditor} from './editor.js';
@@ -296,6 +296,15 @@ export async function freeSource(s) {
   toast(`${fmtBytes(r.freed)} liberados`);
 }
 
+// vídeo é de um perfil só: mover tira da lista deste e põe na do outro (o /shorts segue o perfil novo)
+async function moveVideo(s, pid) {
+  const to = P.list.find(p => p.id === pid); if (!to) return;
+  try { await api('/api/video/profile', {id: s.id, profile: pid}); }
+  catch (e) { return fail('Não deu para mover', e); }
+  toast(`${s.title.slice(0, 40)} foi para ${to.name}`);
+  goHome(); await load(); loadDisc();
+}
+
 /* ---------- menu ⋯ Vídeo ---------- */
 $('#vmenuBtn').onclick = e => {
   const s = srcOf(S.src); if (!s) return;
@@ -307,9 +316,11 @@ $('#vmenuBtn').onclick = e => {
     <hr>
     <a data-mi="yt" href="${esc(s.url || ytUrl(s.id))}" target="_blank" rel="noopener">Abrir no YouTube<small>↗</small></a>
     <button data-mi="report">Relatório do Claude</button>
+    ${P.list.length > 1 ? '<hr>' + P.list.filter(p => p.id !== P.active).map(p => `<button data-mi="mv:${esc(p.id)}">Mover para ${esc(p.name)}<small>outro perfil</small></button>`).join('') : ''}
     <hr>
     <button data-mi="del" class="danger">Excluir vídeo…<small>vai para a lixeira</small></button>`, a => {
-    if (a === 'rerender') rerenderAll(s);
+    if (a.startsWith('mv:')) moveVideo(s, a.slice(3));
+    else if (a === 'rerender') rerenderAll(s);
     else if (a === 'free') freeSource(s);
     else if (a === 'report') openReport(s.id, s.title);
     else if (a === 'del') deleteVideo(s);

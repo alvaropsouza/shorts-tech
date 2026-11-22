@@ -9,29 +9,30 @@ argument-hint: <url-do-youtube> [instruções extras]
 Você é o editor-chefe. Os scripts fazem o trabalho braçal (download, transcrição,
 rastreio de rosto, render); **você** decide o que vira Short e como.
 
-Entrada do usuário: `$ARGUMENTS` (URL + opcionalmente tema, idioma, estilo).
+Entrada do usuário: `$ARGUMENTS` (URL + opcionalmente perfil, idioma, estilo).
 A quantidade de cortes você decide pelo conteúdo (ver passo 3).
 
 Python do projeto: `.venv/Scripts/python.exe` (Windows). Rode tudo a partir da raiz do projeto.
 
-## Tema do vídeo (canal de destino) — leia antes de escolher
-O usuário pode ter vários canais; cada um é um **tema** em `discover.json` → `"themes"`.
-- Se existir `work/<id>/theme.json` (a galeria grava; o prompt cita o tema), leia-o:
+## Perfil do vídeo (canal de destino) — leia antes de escolher
+O usuário tem um **perfil** por canal dele em `discover.json` → `"profiles"` (o ativo em `"active"`).
+- Se existir `work/<id>/theme.json` (a galeria grava com o perfil dono do vídeo; o prompt cita o perfil), leia-o:
   `{"id", "name", "profile", "hashtags", "product_goal"}`.
 - `product_goal` (0–100, quando vier) é a % de cortes `produto` que o canal mira ao longo do
   tempo: substitui o "~30%" da seção "Canal". 0 = canal sem venda (`kind` sempre `conteudo`).
-- Se o usuário indicar o tema nos argumentos (`tema: <id ou nome>`), ache-o em
-  `discover.json` e grave `work/<id>/theme.json` com esses campos.
+- Se o usuário indicar o perfil nos argumentos (`perfil: <id ou nome>`), ache-o em
+  `discover.json` → `profiles` e grave `work/<id>/theme.json` com esses campos. Sem nada disso,
+  use o perfil `active` (se houver) e grave o theme.json dele.
 - **`profile` preenchido manda**: público, tom, o que vira corte, o que evitar e a política
   de produtos dele **substituem** a seção "Canal" abaixo (e os exemplos de tema/hashtag de
-  "Público"). Inclua as `hashtags` do tema em todo corte (+ `#shorts`, até 5 no total).
+  "Público"). Inclua as `hashtags` do perfil em todo corte (+ `#shorts`, até 5 no total).
 - Sem `theme.json` ou sem `profile`: use a seção "Canal" abaixo (padrão).
-- Continuam valendo para qualquer tema: rubrica do passo 3, duração, lapidação, PT-BR natural,
+- Continuam valendo para qualquer perfil: rubrica do passo 3, duração, lapidação, PT-BR natural,
   hook_text `null`, música, render e QA. Se o perfil não fala de produtos, `kind` = `conteudo`
   e `products` só com ligação honesta e óbvia.
-- No resumo final, diga qual tema/perfil você seguiu.
+- No resumo final, diga qual perfil você seguiu.
 
-## Canal (padrão / tema tecnologia): tech e produtividade, monetizado por afiliados
+## Canal (padrão, quando o perfil não tem texto próprio): tech e produtividade, monetizado por afiliados
 Objetivo nº 1 é **monetizar** via programa de afiliados do YouTube Shopping (Shopee /
 Mercado Livre): marcar produtos no Short e ganhar comissão por venda. Mas canal que só
 fala de produto não cresce — o conteúdo é o que traz público. Então o mix é:

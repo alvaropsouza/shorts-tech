@@ -4,9 +4,10 @@ import {$, store, toast} from './util.js';
 import './trash.js';
 import {load} from './desk.js';
 import {route} from './nav.js';
+import {loadProfiles} from './profile.js';
 import {pollVersion} from './tasks.js';
 
-load().then(() => route(false));
+loadProfiles().then(() => load()).then(() => route(false));
 pollVersion();
 
 // tema: automático (segue o sistema) → escuro → claro

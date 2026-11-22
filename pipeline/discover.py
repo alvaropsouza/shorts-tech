@@ -3,19 +3,19 @@
 Usage:
     python pipeline/discover.py                 # uses discover.json at project root
     python pipeline/discover.py --days 7 --top 30
-    python pipeline/discover.py --theme tecnologia --theme financas   # só esses temas
+    python pipeline/discover.py --profile meu-canal   # outro perfil que não o ativo
     python pipeline/discover.py --query "teclado mecânico" --query "home office"
-    python pipeline/discover.py --list-themes
+    python pipeline/discover.py --list-profiles
 
-Themes (discover.json "themes"): each one has its own searches and topic filter, so one
-config serves several channels/niches. Without --theme, the themes with "on": true run.
-Each ranked video carries "themes" (which selected themes it matched); the ranking keeps
-the top N per theme so a busy niche doesn't crowd out the others.
+Profiles (discover.json "profiles", one per channel of yours): each one has its own searches,
+topic filter, hand-picked source channels and blocked channels. Without --profile the active
+one ("active") runs. Output goes to work/discover/<profile>/. Each ranked video carries
+"themes" = [profile id] (the ranking code below still speaks of "themes").
 
 How it ranks (no API key, yt-dlp only):
-  1. Candidates from YouTube searches (each theme's "queries", recent uploads only) and
-     from the latest uploads of monitored channels (config "channels", by theme).
-     A theme with "only_channels": true skips the searches: only its hand-picked channels.
+  1. Candidates from YouTube searches (the profile's "queries", recent uploads only) and
+     from the latest uploads of the profile's hand-picked channels ("channels").
+     A profile with "only_channels": true skips the searches: only its hand-picked channels.
   2. Long videos only (>= min_duration): those are what yields cuts.
      Format (discover.json "format": "podcast"): searches get "podcast" appended when the
      query has no podcast word, and a search result only counts if it looks like a podcast
@@ -59,8 +59,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import (BOT_CHECK, BOT_HELP, ROOT, WORK, channel_themes, discover_themes,  # noqa: E402
-                    fmt_ts, ydl_auth)
+from common import (BOT_CHECK, BOT_HELP, DISCOVER_CFG, WORK, active_profile,  # noqa: E402
+                    fmt_ts, load_discover_cfg, profile_dir, profiles, ydl_auth)
 
 WORKERS = 3          # parallel metadata requests (more = faster, but YouTube blocks sooner)
 BOT_LIMIT = 3        # this many "not a bot" refusals → stop hammering and give up
@@ -120,8 +120,8 @@ def _extract(url: str, **extra) -> dict | None:
         _Log.bot += 1
     return None
 
-CONFIG = ROOT / "discover.json"
-OUT_DIR = WORK / "discover"
+CONFIG = DISCOVER_CFG
+OUT_DIR = WORK / "discover"  # history.json and cache.json (shared); rankings in OUT_DIR/<profile>
 HISTORY_FILE = OUT_DIR / "history.json"
 HISTORY_DAYS = 35           # pontos mais velhos que isso saem do histórico
 VEL_MIN_GAP = 2 * 3600      # intervalo mínimo entre duas leituras para medir velocidade
@@ -409,7 +409,7 @@ def history_load() -> dict[str, list[list[float]]]:
     except Exception:
         return {}
     h: dict[str, list[list[float]]] = {}
-    for f in sorted(OUT_DIR.glob("20*_*.json")):
+    for f in sorted(OUT_DIR.glob("**/20*_*.json")):
         try:
             t = datetime.strptime(f.stem, "%Y-%m-%d_%H%M").timestamp()
             for v in json.loads(f.read_text(encoding="utf-8")):
@@ -560,59 +560,50 @@ def main() -> None:
     ap.add_argument("--config", default=str(CONFIG))
     ap.add_argument("--days", type=int, help="só vídeos publicados nos últimos N dias")
     ap.add_argument("--top", type=int, help="quantos mostrar no ranking")
-    ap.add_argument("--theme", action="append", help="id do tema (pode repetir); padrão: temas com \"on\"")
+    ap.add_argument("--profile", help="id do perfil; padrão: o ativo (discover.json \"active\")")
     ap.add_argument("--query", action="append",
-                    help="busca avulsa (pode repetir): substitui as buscas configuradas, filtro do 1º tema")
+                    help="busca avulsa (pode repetir): substitui as buscas do perfil, mantém o filtro")
     ap.add_argument("--no-channels", action="store_true")
-    ap.add_argument("--list-themes", action="store_true")
+    ap.add_argument("--list-profiles", action="store_true")
     a = ap.parse_args()
 
-    cfg = json.loads(Path(a.config).read_text(encoding="utf-8"))
+    cfg = (load_discover_cfg() if Path(a.config).resolve() == CONFIG.resolve()
+           else json.loads(Path(a.config).read_text(encoding="utf-8")))
     days = a.days or cfg.get("days", 14)
     top = a.top or cfg.get("top", 25)
     min_dur = cfg.get("min_duration", 600)
     per_query = cfg.get("per_query", 15)
     fmt = cfg.get("format")  # "podcast" = só conversas longas; ausente = qualquer vídeo
-    all_themes = discover_themes(cfg)
-    if a.list_themes:
-        for t in all_themes:
-            print(f"{t['id']:<20} {'on ' if t['on'] else 'off'} {t['name']}: {len(t['queries'])} buscas")
+    if a.list_profiles:
+        act = (active_profile(cfg) or {}).get("id")
+        for t in profiles(cfg):
+            print(f"{t['id']:<20} {'*' if t['id'] == act else ' '} {t['name']}: {len(t['queries'])} buscas, "
+                  f"{len(t['channels'])} canais{' (só eles)' if t.get('only_channels') else ''}")
         return
-    if a.theme:
-        unknown = set(a.theme) - {t["id"] for t in all_themes}
-        if unknown:
-            sys.exit(f"tema desconhecido: {', '.join(sorted(unknown))} (veja --list-themes)")
-        themes = [t for t in all_themes if t["id"] in a.theme]
-    else:
-        themes = [t for t in all_themes if t["on"]] or all_themes[:1]
-    if not themes:
-        sys.exit("nenhum tema configurado em discover.json")
-    if a.query:  # busca avulsa: no lugar das buscas configuradas, filtro do 1º tema
-        themes = [{**themes[0], "queries": a.query}]
+    prof = active_profile(cfg, a.profile)
+    if prof is None:
+        sys.exit(f"ERRO: perfil desconhecido: {a.profile} (veja --list-profiles)" if a.profile
+                 else "ERRO: nenhum perfil criado: crie um na galeria")
+    run_dir = profile_dir(prof["id"])
+    themes = [{**prof, "queries": a.query} if a.query else prof]  # o ranking abaixo fala em "temas"
     tids = [t["id"] for t in themes]
     match = {t["id"]: theme_matcher(t) for t in themes}
-    log(f"[temas] {', '.join(t['name'] for t in themes)}" + (f" · formato: {fmt}" if fmt else ""))
+    log(f"[perfil] {prof['name']}" + (f" · formato: {fmt}" if fmt else ""))
     # (query, theme id): the same search text under two themes runs once
     queries: dict[str, list[str]] = {}
     for t in themes:
-        if t.get("only_channels") and not a.query:  # nicho "só meus canais": sem busca no YouTube
+        if t.get("only_channels") and not a.query:  # "só meus canais": sem busca no YouTube
             continue
         for q in t["queries"]:
             queries.setdefault(q, []).append(t["id"])
-    all_channels = cfg.get("channels", [])
-    # "monitor": false = canal só com permissão anotada (pela galeria), sem varrer uploads
-    channels = [] if a.no_channels else [
-        {**c, "_themes": [x for x in channel_themes(c, all_themes) if x in tids]}
-        for c in all_channels if c.get("monitor", True) and c.get("url") and not c.get("block")]
-    channels = [c for c in channels if c["_themes"]]
-    for t in themes:
-        if t.get("only_channels") and not a.query:
-            n = sum(t["id"] in c["_themes"] for c in channels)
-            log(f"[fontes] {t['name']}: só os canais escolhidos ({n}), sem buscas")
+    all_channels = cfg.get("channels", [])  # registro global: permissão de corte por canal-fonte
+    channels = [] if a.no_channels else [{**c, "_themes": tids} for c in prof["channels"]]
+    if prof.get("only_channels") and not a.query:
+        log(f"[fontes] só os canais escolhidos ({len(channels)}), sem buscas")
     if not queries and not channels:
-        sys.exit("ERRO: nicho só com os seus canais, mas nenhum canal foi adicionado")
-    # lista de bloqueio (galeria → "Bloquear canal"): nunca entram no ranking
-    bl_chans = [c for c in all_channels if c.get("block")]
+        sys.exit("ERRO: perfil sem palavras-chave e sem canais: adicione um dos dois")
+    # bloqueados do perfil (galeria → "Bloquear canal"): nunca entram no ranking
+    bl_chans = prof["blocked"]
     bl_names = {c.get("name", "").strip().lower() for c in bl_chans if c.get("name")}
     bl_ids = {c.get("channel_id") for c in bl_chans if c.get("channel_id")}
     bl_urls = {c.get("url") for c in bl_chans if c.get("url")}
@@ -797,7 +788,7 @@ def main() -> None:
     ranked = sorted(keep.values(), key=lambda v: v["rank"], reverse=True)
 
     # 4. outputs
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    run_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y-%m-%d_%H%M")
     # rendimento de cada busca: achou → passou no básico → passou no filtro de assunto → no ranking
     def _n(lst, q, topic=False):
@@ -806,8 +797,8 @@ def main() -> None:
     qstats = {q: {"found": qfound.get(q, 0), "eligible": _n(eligible, q),
                   "on_topic": _n(eligible, q, True), "ranked": _n(ranked, q, True),
                   "themes": queries[q]} for q in queries}
-    (OUT_DIR / "stats").mkdir(exist_ok=True)
-    (OUT_DIR / "stats" / f"{stamp}.json").write_text(json.dumps(qstats, ensure_ascii=False, indent=1),
+    (run_dir / "stats").mkdir(exist_ok=True)
+    (run_dir / "stats" / f"{stamp}.json").write_text(json.dumps(qstats, ensure_ascii=False, indent=1),
                                                      encoding="utf-8")
     for v in ranked:
         v.pop("_text", None)
@@ -817,10 +808,10 @@ def main() -> None:
         v.pop("_queries", None)
         v.pop("_seen", None)
         v["permission"] = perm.get(v["channel"].strip().lower(), "?")
-    (OUT_DIR / f"{stamp}.json").write_text(json.dumps(ranked, ensure_ascii=False, indent=1),
+    (run_dir / f"{stamp}.json").write_text(json.dumps(ranked, ensure_ascii=False, indent=1),
                                            encoding="utf-8")
     md = [f"# Descoberta — {datetime.now():%d/%m/%Y %H:%M}",
-          f"Temas: {', '.join(t['name'] for t in themes)}",
+          f"Perfil: {prof['name']}",
           f"Últimos {days} dias · vídeos ≥ {min_dur // 60} min{' · só podcast' if fmt == 'podcast' else ''}"
           f" · {len(vids)} analisados",
           "", "heat = views/dia (média desde a publicação) · agora = views/dia medidas desde a última busca "
@@ -847,7 +838,7 @@ def main() -> None:
            "| Busca | Achou | Básico | Filtro tirou | No ranking |", "|---|---|---|---|---|"]
     for q, st in qstats.items():
         md.append(f"| {q} | {st['found']} | {st['eligible']} | {st['eligible'] - st['on_topic']} | {st['ranked']} |")
-    out = OUT_DIR / f"{stamp}.md"
+    out = run_dir / f"{stamp}.md"
     out.write_text("\n".join(md) + "\n", encoding="utf-8")
     if FAILS:
         log(f"[aviso] {len(FAILS)} consulta(s) falharam e foram puladas")

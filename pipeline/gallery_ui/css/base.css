@@ -160,3 +160,20 @@ dialog .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px;fl
 .trsum{font:400 14px/1 var(--text);color:var(--ink-3);margin-left:6px}
 /* toque: links-botão e × pequenos ganham área de ~32 px no celular (o texto não muda) */
 @media (max-width:900px){.linkbtn{padding:8px 4px;margin:-8px -4px}}
+
+/* perfil ativo (um por canal seu): chip no topo + menu de troca */
+.prof{display:flex;align-items:center}
+.profbtn{display:inline-flex;align-items:center;gap:8px;background:var(--sunk);border:1px solid var(--line);border-radius:99px;padding:3px 10px 3px 3px;font-size:14px;font-weight:600;color:var(--ink);max-width:240px}
+.profbtn:hover{border-color:var(--line-2)}
+.profbtn .pn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.profbtn .caret{font-size:10px;color:var(--ink-3)}
+.av{width:26px;height:26px;border-radius:50%;flex:none;display:inline-grid;place-items:center;object-fit:cover;font:700 11px/1 var(--display, inherit);color:#fff;background:hsl(var(--h,210) 45% 42%)}
+.av.none{background:var(--line-2);color:var(--ink-2);font-size:15px}
+.menuhead{display:flex;align-items:center;gap:10px;padding:8px 10px}
+.menuhead .av,.profrow .av{width:34px;height:34px;font-size:13px}
+.menuhead small{display:block;color:var(--ink-3);font-size:12px;font-weight:400}
+.menu button.profitem{justify-content:flex-start;gap:10px}
+.profrow{display:flex !important;flex-direction:row !important;align-items:center;gap:10px}
+.profrow>span{display:flex;flex-direction:column}
+.profrow .tag{font-size:11px;background:var(--sunk);border-radius:99px;padding:1px 6px;margin-left:4px;color:var(--ink-2)}
+@media (max-width:700px){.profbtn .pn{max-width:90px}}

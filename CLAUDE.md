@@ -35,10 +35,19 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
   apagado se marcado (definitivo)
   Tela inicial = "Seus vídeos" (fontes com cortes) + "Vídeos em alta" (lado a lado a partir de 1700 px; tile "em disco" soma a lixeira); a mesa de corte abre por vídeo
   (`#v/<id>`, Esc/← Vídeos volta). "Excluir vídeo" leva output/<id> + work/<id> juntos para a lixeira
-  (restaurável; espaço só sai ao esvaziar). "Bloquear canal" → `"block": true` no discover.json
-  (some do ranking e discover.py ignora). Descobrir: ranking do discover.py, roda discover/prepare em segundo plano (jobs em memória,
-  1 prepare por vez), descartar (`work/discover/hidden.json`), permissão por canal grava em
-  `discover.json` (canal novo entra com `"monitor": false`, discover.py não varre)
+  (restaurável; espaço só sai ao esvaziar). **Perfis** (um por canal do usuário; `discover.json` → `profiles` + `active`;
+  `common.load_discover_cfg/profiles/active_profile`; `profile.js`): chip no topo troca o perfil ativo ("logado") e
+  recarrega tudo; menu: trocar, editar, novo, gerenciar (`/api/profiles`, `/save`, `/select`, `/delete` move os
+  vídeos p/ outro perfil). Sem perfil = boas-vindas "crie seu perfil" (modelos = `PRESETS` em profile.js; link do
+  canal traz nome/foto via yt-dlp). Dono do vídeo = `work/<id>/theme.json` (id do perfil + snapshot p/ o /shorts);
+  `collect`/`prepared_sources` mostram só o perfil ativo (sem dono = aparece em todos; 1º perfil criado adota
+  todos); preparo/geração novos entram no ativo; "⋯ Vídeo" → mover para outro perfil (`/api/video/profile`).
+  Config antiga (`themes`/nichos) migra 1× começando do zero: backup `discover.themes-backup.json`,
+  rankings velhos em `work/discover/_antigo/`. Por perfil: busca, canais, bloqueios, descartados, busca diária,
+  texto de corte/hashtags/meta de produto; globais: dias/views/duração/formato/idioma e permissão do canal-fonte.
+  "Bloquear canal" → `profiles[].blocked` (some do ranking do perfil). Descobrir: ranking do discover.py do perfil ativo, roda discover/prepare em segundo plano (jobs em memória,
+  1 prepare por vez; job `discover:<perfil>`), descartar (`work/discover/<perfil>/hidden.json`), permissão por canal grava em
+  `discover.json` → `channels` (registro global nome/url/permission)
   Preparo: botão 1080p ou 720p, progresso real lido do log (fase/%/faltam), pendentes salvos em
   `work/.jobs.json` e retomados ao reiniciar a galeria (mata prepare.py órfão; yt-dlp continua o .part).
   Gerar cortes pela galeria: job `shorts` roda `claude -p "/shorts <url>"` (stream-json, `--permission-mode
@@ -58,44 +67,38 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
   re-acompanhados após reinício. Avisos: toast + notificação do navegador + contador no título da aba.
   Auto-reinício: watcher de gallery.py/common.py; com código novo e nenhuma tarefa rodando, testa
   `--selftest` e reinicia sozinho (log em `work/.gallery.log`; `--no-reload` desliga); UI mostra banner.
-- `pipeline/discover.py` (config `discover.json`) → `work/discover/<data>.md|json`: ranking de
+- `pipeline/discover.py [--profile <id>]` (padrão: perfil ativo; `--list-profiles`) → `work/discover/<perfil>/<data>.md|json`: ranking de
   vídeos-fonte em alta. Nota = velocidade *atual* (`vel`: Δviews/dia entre buscas, histórico em
-  `work/discover/history.json`, semeado dos rankings salvos; sem leitura anterior ≈ heat/2) + outlier corrigido
+  `work/discover/history.json` (compartilhado entre perfis), semeado dos rankings salvos; sem leitura anterior ≈ heat/2) + outlier corrigido
   pela idade (views ÷ mediana do canal × √(idade/14 d); mediana pula os 3 uploads mais novos, exige ≥ 5) ou,
   sem base, views ÷ inscritos. `trend` = vel ÷ heat (card: "subindo" ≥ 1, "esfriando" ≤ 0,25). Canais de
-  cortes (nome com corte/clip/trechos) saem (`skip_cuts_channels`), máx. `per_channel` (2) por canal/tema.
+  cortes (nome com corte/clip/trechos) saem (`skip_cuts_channels`), máx. `per_channel` (2) por canal.
   Cortes em alta da busca (até 10, ≥ metade de `min_views`) → episódio original (link "completo" na
   descrição; senão vídeo longo do canal-base com palavra do título em comum) entra no ranking (até 60 d)
   com bônus e `from_cuts` (card: "corte já rodando"). Onda: termo de título (par de palavras ou palavra
-  ≥ 5 letras; sem stopwords/palavras das buscas do tema, nem em > 40% dos vídeos) em ≥ 2 canais → bônus
+  ≥ 5 letras; sem stopwords/palavras das buscas do perfil, nem em > 40% dos vídeos) em ≥ 2 canais → bônus
   e `wave` (card: "onda: apagão · 4 canais").
   Skill `/trends` interpreta.
   Foco = podcast: `discover.json` → `"format": "podcast"` (busca ganha "podcast" se a palavra-chave não
   cita o formato; vídeo de busca só entra se título/canal/tags/descrição parecem podcast: podcast, *cast,
-  ep./#nº, entrevista, convidado...; canal monitorado não passa pelo filtro) + `min_duration` 1200 (20 min).
-  Temas (`discover.json` → `"themes"`): cada um com `queries`, filtro de assunto (`keywords`, sem
-  acento/caixa; ou `"filter": "tech"` = regex embutida; vazio = sem filtro), `dev_penalty`, `on`.
-  Canal monitorado pertence aos temas em `"themes"` (sem = 1º tema). Galeria: botão "N canais" ao lado das
-  palavras-chave cola link/@ do canal (`/api/channels/add` resolve nome via yt-dlp; tira bloqueio) ou "+ meus canais"
-  no card; tema com `"only_channels": true` ("Só meus canais") pula as buscas: ranking só dos canais escolhidos. `--theme <id>` (repete) ou
-  os com `on`; ranking = top N por tema, cada vídeo traz `themes`. Galeria: dropdown de nicho ao lado de "Buscar agora" = 1 tema por busca
-  (lembrado no navegador) + nichos prontos (`PRESETS` em discover.js com buscas, filtro `keywords`, `profile` e `hashtags`; viram tema no 1º clique); palavras-chave
-  (= `queries`) em painel recolhível "N palavras-chave" (cada uma mostra quantos vídeos pôs no ranking e ⚠ se o filtro barrou ≥ metade; sugestões de pares de
-  palavras dos títulos em alta); "ajustes avançados" abre o form completo (filtro, perfil, canais).
+  ep./#nº, entrevista, convidado...; canal escolhido não passa pelo filtro) + `min_duration` 1200 (20 min).
+  Busca do perfil: `queries`, filtro de assunto (`keywords`, sem acento/caixa; ou `"filter": "tech"` = regex
+  embutida; vazio = sem filtro), `dev_penalty`, `channels` (canais escolhidos: uploads recentes entram na busca),
+  `only_channels` ("Só meus canais": pula as buscas), `blocked`. Galeria: "N palavras-chave" e "N canais" ao lado
+  de "Buscar agora" (painéis recolhíveis; palavra-chave mostra quantos vídeos pôs no ranking e ⚠ se o filtro barrou
+  ≥ metade; sugestões de pares de palavras dos títulos em alta); colar link/@ do canal (`/api/channels/add` resolve
+  nome via yt-dlp; tira bloqueio) ou "+ meus canais" no card; "ajustes avançados" abre o form do perfil.
   discover.py consulta o YouTube sem login primeiro (sessão marcada responde "Vídeo indisponível") e só usa
   cookies se pedir login; busca/canal/vídeo que falha é pulado (`[aviso]`), não derruba a busca; última linha
   `ERRO: <motivo>` → `reason` no job (gaveta/Descobrir; "Tentar de novo" refaz a busca). Cache de detalhes 3 h
   e mediana de canal 24 h em `work/discover/cache.json`. `common.ydl_auth` entrega cópia do cookies.txt por
   thread (yt-dlp regrava o cookiefile ao fechar; o original nunca é escrito).
-  discover.py grava `work/discover/stats/<data>.json` (por busca: found/eligible/on_topic/ranked) + tabela
-  "Buscas" no .md. `product_goal` por tema (% de cortes produto; padrão 30) → meta do card "publicados" e
-  `theme.json` p/ o /shorts. Busca diária: `discover.json` → `"auto": {"on", "hour"}`, thread da galeria
-  roda 1×/dia nos temas `on` (escolher nicho grava `on` via `/api/themes/select`); busca nova com vídeo
-  ≥ 10× o canal → notificação.
-  Perfil do canal por tema (`profile` texto livre + `hashtags`): vídeo ligado a um tema em
-  `work/<id>/theme.json` (snapshot; regravado a cada geração) → `/shorts` segue o perfil no lugar
-  da seção "Canal" padrão (tech). Galeria escolhe tema no link colado, no Descobrir (tema que achou
-  o vídeo) e no card "Seus vídeos" (`POST /api/video/theme`).
+  discover.py grava `work/discover/<perfil>/stats/<data>.json` (por busca: found/eligible/on_topic/ranked) + tabela
+  "Buscas" no .md. `product_goal` do perfil (% de cortes produto; padrão 30) → meta do card "publicados" e
+  `theme.json` p/ o /shorts. Busca diária por perfil: `profiles[].auto` = `{"on", "hour"}`, thread da galeria
+  roda 1×/dia cada perfil ligado (um por vez); busca nova com vídeo ≥ 10× o canal → notificação.
+  Texto de corte do perfil (`profile` livre + `hashtags`) vai no `work/<id>/theme.json` (regravado a cada
+  geração) → `/shorts` segue ele no lugar da seção "Canal" padrão (tech).
 
 Notas de ambiente:
 - ffmpeg 8: usar `-/filter_complex <arquivo>` (não existe mais `-filter_complex_script`).
