@@ -108,6 +108,9 @@ export function showMenu(anchor, html, onPick, {x, y} = {}) {
   closeMenu();
   const el = document.createElement('div');
   el.className = 'menu'; el.setAttribute('role', 'menu'); el.innerHTML = html;
+  el.querySelectorAll('[data-mi]').forEach(b => b.setAttribute('role', 'menuitem'));
+  el.querySelectorAll('hr').forEach(h => h.setAttribute('role', 'separator'));
+  if (anchor) el.setAttribute('aria-label', anchor.textContent.trim() || anchor.getAttribute('aria-label') || 'Menu');
   document.body.appendChild(el);
   const r = anchor ? anchor.getBoundingClientRect() : {left: x, right: x, bottom: y, top: y};
   const w = el.offsetWidth, h = el.offsetHeight;
