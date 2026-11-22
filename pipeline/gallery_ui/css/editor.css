@@ -10,8 +10,8 @@
 .esum .bad{color:var(--red)}
 .ebody{display:grid;grid-template-columns:minmax(0,1fr) minmax(380px,440px);min-height:0}
 .eleft{min-height:0;display:grid;grid-template-rows:auto auto auto minmax(0,1fr);gap:12px;padding:16px 20px}
-.evid{display:flex;justify-content:center;background:var(--film);border-radius:var(--r-lg);overflow:hidden;max-height:44vh}
-.evid video{max-width:100%;max-height:44vh;aspect-ratio:16/9;display:block;background:#000}
+.evid{display:flex;justify-content:center;justify-self:center;width:fit-content;max-width:100%;background:var(--film);border-radius:var(--r-lg);overflow:hidden;max-height:38vh}  /* só do tamanho do vídeo: sobra altura para a transcrição */
+.evid video{max-width:100%;max-height:38vh;aspect-ratio:16/9;display:block;background:#000}
 .evid .novid{color:#AEB7C0;padding:40px 20px;text-align:center;margin:0}
 .etrans{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .etrans .now{margin-left:auto;font:600 14px/1 var(--mono);color:var(--ink-2)}
