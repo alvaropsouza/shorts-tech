@@ -84,6 +84,11 @@ export function toggleTasks(open = !drawerOpen()) {
 $('#tasksBtn').onclick = () => toggleTasks();
 $('#tasksX').onclick = () => toggleTasks(false);
 export const tasksOpen = drawerOpen;
+// clique fora da gaveta fecha (menos em diálogo aberto por ela, como o log, e no aviso com Desfazer)
+document.addEventListener('pointerdown', e => {
+  if (!drawerOpen() || drawer.contains(e.target) || e.target.closest('#tasksBtn,dialog,.toast,.menu')) return;
+  toggleTasks(false);
+});
 
 function taskHtml(j) {
   const [cls, label] = STATUS[j.status] || ['', j.status];
