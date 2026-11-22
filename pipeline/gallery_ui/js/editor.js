@@ -201,6 +201,7 @@ function renderCaps() {
     return out.join('');
   }).join('<span class="capsep" aria-hidden="true">✂</span>');
   const nf = Object.keys(T.fix).length;
+  $('#capNext').hidden = !doubt;
   $('#eCapN').textContent = [doubt ? `${doubt} em dúvida` : '', nf ? `${nf} ${nf > 1 ? 'corrigidas' : 'corrigida'}` : ''].filter(Boolean).join(' · ');
 }
 
@@ -333,6 +334,13 @@ $('#capWords').addEventListener('click', e => {
   });
   inp.addEventListener('blur', () => commit(true));
 });
+
+// próxima palavra incerta depois da última conferida (em ciclo)
+$('#capNext').onclick = () => {
+  const ds = [...$('#capWords').querySelectorAll('.cw.doubt')]; if (!ds.length) return;
+  const b = ds.find(x => +x.dataset.k > (T.lastDoubt ?? -1)) || ds[0];
+  T.lastDoubt = +b.dataset.k; b.scrollIntoView({block: 'nearest'}); b.click();
+};
 
 /* ---------- salvar ---------- */
 $('#eSave').onclick = () => {

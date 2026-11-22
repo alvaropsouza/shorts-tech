@@ -109,3 +109,4 @@
   .edge{grid-template-columns:44px auto minmax(0,1fr)}
   .edge .ctx{grid-column:1/-1;grid-row:2}
 }
+#capNext{margin:0 0 10px}
