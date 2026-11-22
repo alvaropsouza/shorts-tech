@@ -5,7 +5,7 @@ import {load, renderStage, paintRow, rerenderOne} from './desk.js';
 import {loadDisc} from './discover.js';
 import {openSource} from './nav.js';
 
-const KIND = {prepare: 'Preparo', shorts: 'Cortes (Claude)', render: 'Render', thumbs: 'Capas', discover: 'Busca'};
+const KIND = {prepare: 'Preparo', shorts: 'Cortes (Claude)', render: 'Render', thumbs: 'Capas', discover: 'Busca', covers: 'Capa (Claude)'};
 const STATUS = {running: ['run', 'rodando'], queued: ['', 'na fila'], waiting: ['wait', 'esperando'], ok: ['aprovado', 'pronto'], error: ['err', 'falhou'], cancelled: ['', 'cancelada']};
 const JW = {seen: new Map(), ui: null, boot: null, timer: null, dismissed: null, latest: null};
 
@@ -35,6 +35,11 @@ function jobDone(j) {
         j.vid ? {label: 'Abrir vídeo', run: () => openSource(j.vid)} : null);
       return loadDisc();
     });
+  }
+  if (j.kind === 'covers') {  // texto/cena/estilo da capa sugeridos: recarrega para aparecer no painel
+    const here = UI.view === 'desk' && S.cur && S.cur.source.id === j.vid;
+    return load().then(() => notify(ok ? 'Capas sugeridas' : 'Não deu para sugerir as capas', t.replace(/^Sugerindo capas?: /, ''), ok,
+      !ok ? log : here ? null : {label: 'Abrir vídeo', run: () => openSource(j.vid)}));
   }
   if (j.kind === 'prepare') {
     // "Preparar e cortar" já encadeia os cortes; senão o próximo passo fica no próprio aviso
@@ -127,7 +132,7 @@ function taskHtml(j) {
     : j.status === 'error' ? (j.bot ? 'O YouTube pediu login (anti-robô)' : j.reason || (j.lines || [])[0] || '')
     : j.ended ? `terminou às ${hhmm(j.ended)}${j.started ? ` · levou ${fmtLen(j.ended - j.started)}` : ''}` : '';
   const canOpen = j.vid && srcOf(j.vid)?.clips.length;
-  const retry = j.status === 'waiting' || (j.status === 'error' && ['render', 'shorts', 'prepare', 'discover'].includes(j.kind));
+  const retry = j.status === 'waiting' || (j.status === 'error' && ['render', 'shorts', 'prepare', 'discover', 'covers'].includes(j.kind));
   return `<div class="task${running(j) ? '' : ' done'}" data-key="${esc(j.key)}">
     <div class="tt"><span class="k">${KIND[j.kind] || j.kind}</span><b title="${esc(j.title)}">${esc(j.title || j.key)}</b><span class="pill ${cls}">${label}</span></div>
     ${line ? `<div class="ln" title="${esc(line)}">${esc(line)}</div>` : ''}
@@ -170,6 +175,7 @@ $('#taskList').addEventListener('click', async e => {
       else if (j.kind === 'render') { const c = S.list.find(x => x.source.id === j.vid && x.id === j.clip); if (c) rerenderOne(c); else await api('/api/rerender', {source: j.vid, clip: j.clip}); }
       else if (j.kind === 'shorts') await api('/api/shorts/run', {id: j.vid});
       else if (j.kind === 'prepare') await api('/api/prepare', {id: j.vid});
+      else if (j.kind === 'covers') await api('/api/cover/suggest', {source: j.vid, clip: j.clip});
       toast('Tentando de novo');
     }
   } catch (err) { return fail('Não deu', err); }

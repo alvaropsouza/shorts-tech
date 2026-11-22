@@ -1287,6 +1287,97 @@ def cover_upload(source, clip, data) -> dict:
     return {"ok": True, "covers": _covers(out_dir.name, out_dir).get(cid, [])}
 
 
+COVER_RULES = """Para cada corte, escreva a capa (thumbnail 9:16) que o usuário vai gerar no ChatGPT:
+- text: 2 a 5 palavras em CAIXA ALTA, em português do Brasil, diferentes do título, que criem
+  curiosidade (pergunta, revelação, número, frase forte tipo "ELE ESCOLHEU PERDOAR"). Nada que
+  prometa o que o corte não entrega.
+- scene: cena de fundo concreta e dramática, em português (objetos, lugar, ação, luz, clima),
+  que mostre o assunto em 1 segundo. Não descreva a pessoa (ela vem de uma foto) e não ponha texto.
+- style: "manchete" (texto no topo, pessoa embaixo: assunto grande, notícia, medo, ciência) ou
+  "faixas" (pessoa em cima, cena embaixo, texto em faixas coloridas: história, emoção, fé, conselho).
+Varie as cenas entre os cortes."""
+
+
+def _clip_text(words: list[dict], segs: list, limit: int = 1500) -> str:
+    out = []
+    for a, b in segs or []:
+        out += [w["w"] for w in words if a - 0.05 <= w["s"] < b]
+    t = " ".join(out)
+    return t if len(t) <= limit else t[:limit] + "…"
+
+
+def _covers_parse(job: "Job", line: str) -> list[str]:
+    try:
+        ev = json.loads(line)
+    except ValueError:
+        return [line]
+    if ev.get("type") == "system" and ev.get("subtype") == "init":
+        return [f"Claude iniciado ({ev.get('model', '')})"]
+    if ev.get("type") == "result":
+        job.meta["result"] = str(ev.get("result") or "")
+    return shorts_parse(job, line)
+
+
+def _covers_done(job: "Job") -> None:
+    """Resposta do Claude ({"covers": [{id, text, scene, style}]}) → clips.json → cover."""
+    txt = job.meta.get("result") or ""
+    m = re.search(r"\{.*\}", txt, re.S)
+    try:
+        items = json.loads(m[0])["covers"] if m else None
+    except (ValueError, KeyError, TypeError):
+        items = None
+    if not isinstance(items, list) or not items:
+        job.result_ok, job.status = False, "error"
+        job.lines.append("O Claude não devolveu as capas no formato esperado.")
+        return
+    vid, n = job.meta["vid"], 0
+    with CLIPS_LOCK:
+        p = _clips_file(vid)
+        data = _load(p, {})
+        for it in items:
+            try:
+                c = _clip_entry(data, int(it["id"]))
+            except (ApiError, KeyError, TypeError, ValueError):
+                continue
+            style = it.get("style") if it.get("style") in COVER_STYLES else "manchete"
+            c["cover"] = {"text": " ".join(str(it.get("text", "")).split())[:80],
+                          "scene": str(it.get("scene", "")).strip()[:800], "style": style}
+            n += 1
+        _save_clips(p, data)
+    job.lines.append(f"Capas sugeridas para {n} corte(s).")
+
+
+def cover_suggest(source, clip=None) -> dict:
+    """Claude (headless, sem ferramentas) lê título/descrição/fala de cada corte e escreve cover."""
+    vid = _source_dir(source).name
+    data = _load(_clips_file(vid), {})
+    clips = [c for c in data.get("clips", []) if clip is None or int(c.get("id", 0)) == int(clip)]
+    if not clips:
+        raise ApiError("corte não encontrado")
+    if not (shutil.which("claude") or shutil.which("claude.exe")):
+        raise ApiError("não achei o Claude Code (comando claude) no PATH desta máquina")
+    words = _load(WORK / vid / "words.json", {}).get("words", [])
+    info = _load(WORK / vid / "info.json", {})
+    prof = _load(WORK / vid / "theme.json", {})
+    parts = [f"Vídeo: \"{info.get('title', vid)}\" — {info.get('channel', '')}"]
+    if prof.get("profile"):
+        parts.append("Perfil do canal (público e tom):\n" + prof["profile"][:1500])
+    for c in clips:
+        segs = c.get("segments") or [[c.get("start"), c.get("end")]]
+        parts.append(f"## Corte {c['id']}\nTítulo: {c.get('title', '')}\n"
+                     f"Descrição: {c.get('description', '')[:400]}\nFala: {_clip_text(words, segs)}")
+    prompt = (COVER_RULES + "\n\n" + "\n\n".join(parts) +
+              '\n\nResponda SÓ com JSON, sem texto antes ou depois: '
+              '{"covers": [{"id": <número do corte>, "text": "...", "scene": "...", "style": "manchete|faixas"}]}')
+    claude = shutil.which("claude") or shutil.which("claude.exe") or "claude"
+    cmd = [claude, "-p", prompt, "--output-format", "stream-json", "--verbose",
+           "--permission-mode", "dontAsk", "--allowedTools", ""]
+    title = f"Sugerindo capa{'s' if clip is None else ''}: {info.get('title') or vid}"[:120]
+    meta = {"vid": vid, "clip": int(clip) if clip is not None else None}
+    return _add_job(Job(f"covers:{vid}", "covers", cmd, title, parse=_covers_parse,
+                        on_done=_covers_done, meta=meta))
+
+
 def cover_delete(source, clip, file) -> dict:
     out_dir = _source_dir(source)
     name = Path(str(file)).name
@@ -2005,6 +2096,7 @@ POST_ROUTES = {
     "/api/meta": lambda d: set_meta(d["source"], d["clip"], d.get("title"), d.get("description"), d.get("hashtags")),
     "/api/cover/meta": lambda d: set_cover_meta(d["source"], d["clip"], d.get("text"), d.get("scene"), d.get("style")),
     "/api/cover/upload": lambda d: cover_upload(d["source"], d["clip"], d["data"]),
+    "/api/cover/suggest": lambda d: cover_suggest(d["source"], d.get("clip")),
     "/api/cover/delete": lambda d: cover_delete(d["source"], d["clip"], d["file"]),
     "/api/trim": lambda d: trim_save(d["source"], d["clip"], d["segments"], d.get("fixes"), d.get("fix_all")),
     "/api/rerender": lambda d: rerender(d["source"], d["clip"]),

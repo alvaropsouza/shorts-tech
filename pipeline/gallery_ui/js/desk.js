@@ -316,6 +316,7 @@ $('#vmenuBtn').onclick = e => {
     <hr>
     <a data-mi="yt" href="${esc(s.url || ytUrl(s.id))}" target="_blank" rel="noopener">Abrir no YouTube<small>↗</small></a>
     <button data-mi="report">Relatório do Claude</button>
+    <button data-mi="covers">Sugerir capas com o Claude<small>texto e cena de todos os cortes</small></button>
     ${P.list.length > 1 ? '<hr>' + P.list.filter(p => p.id !== P.active).map(p => `<button data-mi="mv:${esc(p.id)}">Mover para ${esc(p.name)}<small>outro perfil</small></button>`).join('') : ''}
     <hr>
     <button data-mi="del" class="danger">Excluir vídeo…<small>vai para a lixeira</small></button>`, a => {
@@ -323,6 +324,8 @@ $('#vmenuBtn').onclick = e => {
     else if (a === 'rerender') rerenderAll(s);
     else if (a === 'free') freeSource(s);
     else if (a === 'report') openReport(s.id, s.title);
+    else if (a === 'covers') api('/api/cover/suggest', {source: s.id})
+      .then(() => { toast('O Claude está escrevendo as capas. Aviso quando acabar.'); kickPoll(); }).catch(e => fail('Não deu', e));
     else if (a === 'del') deleteVideo(s);
   });
 };

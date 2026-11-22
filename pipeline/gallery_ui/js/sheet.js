@@ -4,7 +4,7 @@ import {S, TITLE_MAX, STATE_LABEL, warnings, musicName, isDone, setDone, goalOf}
 import {player} from './player.js';
 import {paintRow, counts, setStatus, rerenderOne, publishNext} from './desk.js';
 import {openEditor} from './editor.js';
-import {openLog} from './tasks.js';
+import {openLog, kickPoll} from './tasks.js';
 
 const shopee = q => 'https://shopee.com.br/search?keyword=' + encodeURIComponent(q);
 const ml = q => 'https://lista.mercadolivre.com.br/' + encodeURIComponent(q.trim().replace(/\s+/g, '-'));
@@ -82,7 +82,7 @@ function coverBox(c) {
   const cv = coverOf(c), mine = c.covers || [], face = (c.thumbs || [])[0];
   const base = esc(c.file.replace(/\.mp4$/i, ''));
   return `<div class="cvbox">
-    <div class="cvhead"><b>Capa com IA</b><small>feita no ChatGPT</small></div>
+    <div class="cvhead"><b>Capa com IA</b><small>feita no ChatGPT</small><span class="spacer"></span><button class="linkbtn" data-a="cvsuggest" title="O Claude lê a fala do corte e escreve texto, cena e estilo de novo (uns 30 s)">${cv.auto ? 'Sugerir com o Claude' : 'Sugerir de novo'}</button></div>
     <label class="f" for="cvText">Texto da capa <small class="savenote" data-n="cover-text">${cv.auto ? 'sugerido pelo título: encurte' : '2–5 palavras'}</small></label>
     <input class="field" id="cvText" data-e="cover-text" value="${esc(cv.text)}" maxlength="80">
     <label class="f" for="cvScene">Cena de fundo <small class="savenote" data-n="cover-scene">${cv.scene ? '' : 'vazio = o ChatGPT imagina pelo título'}</small></label>
@@ -282,6 +282,8 @@ document.querySelector('.panel').addEventListener('click', e => {
   }
   else if (a === 'cvstyle') api('/api/cover/meta', {source: c.source.id, clip: c.id, style: b.dataset.k})
     .then(r => { c.cover = r.cover; renderBody(true); }).catch(e => fail('Não deu', e));
+  else if (a === 'cvsuggest') api('/api/cover/suggest', {source: c.source.id, clip: c.id})
+    .then(() => { toast('O Claude está escrevendo a capa. Aviso quando acabar.'); kickPoll(); }).catch(e => fail('Não deu', e));
   else if (a === 'cvdel') api('/api/cover/delete', {source: c.source.id, clip: c.id, file: b.dataset.f})
     .then(r => { c.covers = r.covers; renderBody(true); toast('Capa apagada'); }).catch(e => fail('Não deu para apagar', e));
   else if (a === 'genthumbs' || a === 'redothumbs') {
