@@ -1,5 +1,5 @@
 // Tarefas em segundo plano: acompanhamento (/api/version), avisos quando acabam, gaveta "Tarefas", log.
-import {$, esc, nn, fmtLen, hhmm, api, toast, fail, notify, active, running} from './util.js';
+import {$, esc, nn, fmtLen, hhmm, api, toast, fail, notify, askNotify, active, running} from './util.js';
 import {S, UI, srcOf} from './state.js';
 import {load, renderStage, paintRow, rerenderOne} from './desk.js';
 import {loadDisc} from './discover.js';
@@ -26,7 +26,15 @@ function jobDone(j) {
       !ok ? log : j.vid ? {label: 'Abrir vídeo', run: () => p.then(() => openSource(j.vid))} : null);
     return p;
   }
-  if (j.kind === 'prepare') { notify(ok ? 'Vídeo preparado' : 'O preparo falhou', t, ok, ok ? null : log); return loadDisc(); }
+  if (j.kind === 'prepare') {
+    // "Preparar e cortar" já encadeia os cortes; senão o próximo passo fica no próprio aviso
+    const gen = ok && j.vid && !j.then_shorts ? {label: 'Gerar cortes', run: async () => {
+      try { askNotify(); await api('/api/shorts/run', {id: j.vid}); toast('O Claude está escolhendo os cortes. Aviso quando acabar.'); kickPoll(); }
+      catch (err) { fail('Não deu para gerar os cortes', err); }
+    }} : null;
+    notify(ok ? 'Vídeo preparado' : 'O preparo falhou', t, ok, ok ? gen : log);
+    return loadDisc();
+  }
 }
 
 export async function pollVersion() {

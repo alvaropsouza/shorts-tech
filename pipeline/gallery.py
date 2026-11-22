@@ -608,6 +608,7 @@ class Job:
                 "lines": list(self.lines)[-tail:], "bot": self.bot, "limited": self.limited,
                 "attempt": self.attempt, "max_tries": MAX_TRIES, "retry_at": self.retry_at,
                 "vid": self.meta.get("vid"), "clip": self.meta.get("clip"), "progress": prog,
+                "then_shorts": bool(self.meta.get("then_shorts")),
                 "reason": self.reason()}
 
 
