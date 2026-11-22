@@ -53,7 +53,8 @@ button.stat.hero:hover:not(:disabled){border-color:var(--btn);filter:brightness(
 @keyframes shimmer{from{background-position:100% 0}to{background-position:0 0}}
 .mcard .acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:auto;padding-top:4px}
 .mcard .acts .linkbtn{font-size:12px;color:var(--ink-3)}
-.mcard.done{opacity:.75}
+.mcard.done{box-shadow:none}
+.mcard.done .th img{opacity:.55;filter:grayscale(.6)}
 .mcard.ready .th::after{content:"para cortar";position:absolute;left:0;bottom:0;background:var(--green);color:var(--on-accent);font:700 11px/1 var(--display);font-stretch:85%;padding:4px 6px;border-top-right-radius:4px}
 .mcard select.vth{font-size:12px;max-width:170px;padding:3px 4px}
 .msort{margin-left:auto}
@@ -75,7 +76,7 @@ button.stat.hero:hover:not(:disabled){border-color:var(--btn);filter:brightness(
 .dkw .lbl{font-size:12px;color:var(--ink-3);width:100%}
 .kw{display:inline-flex;align-items:center;background:var(--sunk);border-radius:99px;padding:2px 2px 2px 10px;font-size:12px;color:var(--ink-2)}
 .kw i{font-style:normal;font-size:11px;font-weight:700;color:var(--ink-3);margin-left:6px;font-variant-numeric:tabular-nums}
-.kw.zero{opacity:.6}
+.kw.zero{background:none;box-shadow:inset 0 0 0 1px var(--line-2);color:var(--ink-3)}
 .kw.filt i{color:var(--red)}
 .kwsug{display:flex;flex-wrap:wrap;gap:6px;align-items:center;width:100%;padding-top:4px}
 .kwsug .lbl{width:auto}
@@ -97,7 +98,8 @@ button.stat.hero:hover:not(:disabled){border-color:var(--btn);filter:brightness(
 .ckchip.bad{color:var(--red-ink);border-color:var(--red-line);background:var(--red-bg)}.ckchip.bad::before{background:var(--red)}
 .dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:16px}
 .vcard{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--shadow)}
-.vcard.dim{opacity:.55}
+.vcard.dim{box-shadow:none;border-style:dashed}  /* descartado/sem permissão: apaga a imagem, não o texto (opacidade derrubava o contraste) */
+.vcard.dim .vthumb img{opacity:.4;filter:grayscale(1)}
 .vthumb{position:relative;aspect-ratio:16/9;background:var(--film);display:block}
 .vthumb img{width:100%;height:100%;object-fit:cover;display:block}
 .vthumb .rk{position:absolute;left:0;top:0;background:var(--film);color:#fff;font:800 18px/1 var(--display);font-stretch:66%;padding:5px 8px 5px 7px;border-bottom-right-radius:4px}
