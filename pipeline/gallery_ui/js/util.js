@@ -121,7 +121,15 @@ export function showMenu(anchor, html, onPick, {x, y} = {}) {
     if (b.tagName === 'A') { setTimeout(closeMenu); return; }  // link: deixa o navegador abrir antes de fechar
     closeMenu(); onPick(b.dataset.mi, b);
   });
-  el.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closeMenu(); anchor?.focus(); } });
+  el.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.stopPropagation(); closeMenu(); anchor?.focus(); return; }
+    // setas/Home/End andam entre os itens habilitados (padrão de menu)
+    const items = [...el.querySelectorAll('[data-mi]:not(:disabled)')], i = items.indexOf(document.activeElement);
+    const to = {ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: items.length - 1}[e.key];
+    if (to === undefined || !items.length) return;
+    e.preventDefault(); e.stopPropagation();
+    items[(to + items.length) % items.length].focus();
+  });
   openMenu = {el, anchor, away};
   el.querySelector('[data-mi]:not(:disabled)')?.focus();
   return el;
