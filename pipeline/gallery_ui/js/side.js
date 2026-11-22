@@ -45,8 +45,8 @@ function renderCheck(c, words) {
     <div class="shd"><b>Checagem</b><small>${fmtDur(c.duration)}</small></div>
     <div class="chk"><ul>${items}</ul></div>
     ${words ? `<div class="chk">
-      <div class="lbl"><span>Primeiros 3 s</span><span>é o gancho</span></div><q class="${WEAK.test(open) ? 'weak' : ''}">${esc(open || '…')}</q>
-      <div class="lbl"><span>Termina em</span></div><q>…${esc(end)}</q>
+      <div class="lbl"><span>Primeiros 3 s</span><span>é o gancho</span></div><button class="qplay" data-seek="0" title="Ouvir o começo"><q class="${WEAK.test(open) ? 'weak' : ''}">${esc(open || '…')}</q><span aria-hidden="true">▶</span></button>
+      <div class="lbl"><span>Termina em</span></div><button class="qplay" data-seek="${Math.max(0, (words[Math.max(0, words.length - 6)] || {s: 0}).s - 0.3).toFixed(2)}" title="Ouvir o final"><q>…${esc(end)}</q><span aria-hidden="true">▶</span></button>
     </div>` : ''}
     <div class="chk"><div class="nums">
       <div><b>${st.jump_cuts ?? '–'}</b><span>cortes secos</span></div>
@@ -83,6 +83,12 @@ $('#trWords').addEventListener('click', e => {
   const s = e.target.closest('span[data-i]'); if (!s || !shown?._words) return;
   player.currentTime = shown._words[+s.dataset.i].s + 0.01;
   if (player.paused) player.play().catch(() => sync());  // ouvir dali é o motivo do clique
+});
+
+// gancho / final na checagem: toca dali
+$('#sideR').addEventListener('click', e => {
+  const b = e.target.closest('[data-seek]'); if (!b) return;
+  player.currentTime = +b.dataset.seek; player.play().catch(() => {});
 });
 
 /* zona segura */
