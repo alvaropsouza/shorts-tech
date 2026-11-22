@@ -295,9 +295,24 @@ function showThemeForm(t) {
   $('#thCh').innerHTML = chs.length ? chs.map(n => `<label><input type="checkbox" value="${esc(n)}"${own.has(n) ? ' checked' : ''}> ${esc(n)}</label>`).join('')
     : '<span class="meta-sub">Nenhum canal com endereço em discover.json.</span>';
   $('#thName').focus();
+  TH.snap = formSnap();
+}
+// mudanças não salvas no nicho: Esc/Voltar perguntam antes de jogar fora
+const formSnap = () => [...$('#thForm').querySelectorAll('input,textarea')].map(i => i.type === 'checkbox' ? i.checked : i.value).join('\u0001');
+const formDirty = () => !$('#thForm').hidden && TH.snap != null && formSnap() !== TH.snap;
+async function leaveForm(then) {
+  if (formDirty() && !(await confirmBox({title: 'Descartar as mudanças do nicho?', body: 'O que foi alterado neste formulário não foi salvo.', ok: 'Descartar'}))) return;
+  TH.snap = null; then();
 }
 $('#thNew').onclick = () => showThemeForm(null);
-$('#thBack').onclick = showThemeList;
+$('#thBack').onclick = () => leaveForm(showThemeList);
+// Esc com mudança não salva: o Chrome nem sempre deixa cancelar o fechamento (sem interação recente).
+// Então deixa fechar e, se ficou algo por salvar, reabre na hora e pergunta (os campos continuam preenchidos).
+$('#themeDlg').addEventListener('cancel', e => { if (formDirty() && e.cancelable) { e.preventDefault(); leaveForm(() => $('#themeDlg').close()); } });
+$('#themeDlg').addEventListener('close', () => {
+  if (!formDirty()) return;
+  setTimeout(() => { $('#themeDlg').showModal(); leaveForm(() => $('#themeDlg').close()); });
+});
 $('#thItems').addEventListener('click', async e => {
   const ed = e.target.closest('[data-te]'), del = e.target.closest('[data-td]'), ts = allThemes();
   if (ed) return showThemeForm(ts.find(t => t.id === ed.dataset.te));
@@ -319,7 +334,7 @@ $('#thForm').onsubmit = async e => {
     channels: [...$('#thCh').querySelectorAll('input:checked')].map(i => i.value)};
   try {
     const r = await api('/api/themes/save', body);
-    D.data.themes = r.themes;
+    D.data.themes = r.themes; TH.snap = null;
     toast(TH.edit ? 'Nicho salvo' : 'Nicho criado');
     renderHome(); if (TH.edit) { renderThemes(); showThemeList(); } else { pickNiche(r.id); $('#themeDlg').close(); }
   } catch (err) { fail('Não deu para salvar', err); }
