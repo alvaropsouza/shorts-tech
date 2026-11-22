@@ -116,6 +116,8 @@ body:not([data-view=desk]) .desk{display:none}
 .nums b{font:700 20px/1 var(--display);font-stretch:72%}
 .nums span{font-size:11px;color:var(--ink-3)}
 .nums .bad b{color:var(--red)}
+/* palco largo: transcrição e checagem aproveitam o espaço que sobra dos lados do vídeo */
+@container stage (min-width:1400px){.sidel{width:min(100%,420px)}.sider{width:min(100%,360px)}.trwords{font-size:16px}}
 @container stage (max-width:760px){.side{display:none!important}}
 @container stage (max-width:1040px){.sider{display:none!important}.screen{grid-template-columns:minmax(0,1fr) auto 0}}
 
