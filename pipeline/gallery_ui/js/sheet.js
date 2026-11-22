@@ -98,7 +98,7 @@ function editTab(c) {
     <label class="f" for="fDesc">Descrição <small class="savenote" data-n="description">salva sozinho</small></label>
     <textarea class="field" id="fDesc" data-e="description">${esc(c.description)}</textarea>
     <label class="f" for="fTags">Hashtags <small>separadas por espaço</small></label>
-    <input class="field" id="fTags" data-e="hashtags" value="${esc(c.hashtags.join(' '))}" placeholder="#shorts #tema">
+    <textarea class="field tagsf" id="fTags" data-e="hashtags" rows="2" placeholder="#shorts #tema">${esc(c.hashtags.join(' '))}</textarea>
     <label class="f">Tipo do corte <small>conta na meta de ~${goalOf(c.source)}% produto do nicho</small></label>
     <div class="seg2" role="group" aria-label="Tipo do corte">
       <button data-a="kind" data-k="conteudo" aria-pressed="${c.kind !== 'produto'}">Conteúdo</button><button data-a="kind" data-k="produto" aria-pressed="${c.kind === 'produto'}">Produto</button>
@@ -145,7 +145,7 @@ $('#pbody').addEventListener('focusout', e => {
   saveField(c, el).then(() => { if (S.bodyDirty && !$('#pbody').contains(document.activeElement)) renderPanel(); });
 });
 $('#pbody').addEventListener('keydown', e => {
-  const el = e.target.closest('input[data-e]');
+  const el = e.target.closest('input[data-e],textarea[data-e=hashtags]');
   if (el && e.key === 'Enter') { e.preventDefault(); el.blur(); }
 });
 
