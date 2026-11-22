@@ -155,3 +155,5 @@ dialog .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px;fl
 .menu hr{border:0;border-top:1px solid var(--line);margin:5px 4px}
 
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+.trsum{font:400 14px/1 var(--text);color:var(--ink-3);margin-left:6px}

@@ -13,6 +13,7 @@ export async function openTrash() {
   $('#nTrash').textContent = t.items.length || '';
   const close = '<button class="btn ghost" data-t="close">Fechar</button>';
   if (!t.items.length) {
+    $('#trashSum').textContent = '';
     body.innerHTML = '<p class="empty-note">A lixeira está vazia. Cortes e vídeos apagados ficam aqui até você esvaziar.</p>';
     act.innerHTML = close; return;
   }
@@ -23,7 +24,8 @@ export async function openTrash() {
         : i.kind === 'source' ? `vídeo de origem com ${i.clips} ${i.clips === 1 ? 'corte' : 'cortes'}` : `corte de ${esc(i.source_title)}`}, ${fmtBytes(i.bytes)}, apagado em ${when(i.deleted_at)}</span></div>
       <button class="btn ghost sm" data-t="restore" data-id="${esc(i.id)}" data-k="${i.kind === 'clip' ? esc(i.source + '/' + i.clip) : ''}" data-kind="${i.kind}">Restaurar</button></li>`).join('')}</ul>`;
   if (D.data) loadDisc();
-  act.innerHTML = `${close}<button class="btn danger" data-t="empty" data-files="${t.files}" data-bytes="${t.bytes}">Esvaziar lixeira</button>`;
+  act.innerHTML = `${close}<button class="btn danger" data-t="empty" data-files="${t.files}" data-bytes="${t.bytes}">Esvaziar e liberar ${fmtBytes(t.bytes)}</button>`;
+  $("#trashSum").textContent = `${t.items.length} ${t.items.length === 1 ? "item" : "itens"} · ${fmtBytes(t.bytes)}`;
 }
 $('#trashBtn').onclick = openTrash;
 $('#trashDlg').addEventListener('click', async e => {
