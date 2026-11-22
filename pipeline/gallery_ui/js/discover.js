@@ -168,7 +168,9 @@ function renderThemes() {
     return hits[q] ? `${hits[q]} ${hits[q] > 1 ? 'vídeos' : 'vídeo'} no ranking da última busca vieram daqui` : 'Nenhum vídeo do ranking da última busca veio daqui: candidata a sair';
   };
   const filtHeavy = q => { const st = qs[q]; return st && st.eligible >= 2 && st.eligible - st.on_topic >= st.eligible / 2; };
-  if (t && D.kwOpen) kw.innerHTML = `<span class="lbl">Cada palavra-chave vira uma busca no YouTube. Tire ou some termos para afunilar o nicho <b>${esc(t.name)}</b>.${hits ? ' O número = vídeos que ela pôs no ranking da última busca.' : ''}</span>`
+  if (t && D.kwOpen) kw.innerHTML = `<span class="lbl">Cada palavra-chave vira uma busca no YouTube. Tire ou some termos para afunilar o nicho <b>${esc(t.name)}</b>.${hits ? ' O número = vídeos que ela pôs no ranking da última busca'
+      + (t.queries.some(q => !hits[q]) ? '; apagada = não trouxe nenhum (candidata a sair)' : '')
+      + (t.queries.some(filtHeavy) ? '; ⚠ = o filtro de assunto barrou metade ou mais do que ela achou' : '') + '.' : ''}</span>`
     + t.queries.map((q, i) => `<span class="kw${hits && !hits[q] ? ' zero' : ''}${filtHeavy(q) ? ' filt' : ''}" title="${esc(kwTitle(q))}">${esc(q)}${hits ? `<i>${hits[q] || 0}${filtHeavy(q) ? ' ⚠' : ''}</i>` : ''}<button data-kwdel="${i}" title="Tirar" aria-label="Tirar ${esc(q)}"${dis}>×</button></span>`).join('')
     + `<input id="dKwIn" placeholder="+ adicionar (Enter)" maxlength="80"${dis}>`
     + '<button class="linkbtn" id="dThEdit">ajustes avançados</button>'
