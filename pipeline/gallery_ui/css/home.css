@@ -167,3 +167,6 @@ button.stat.hero:hover:not(:disabled){border-color:var(--btn);filter:brightness(
   .stat.hero{grid-column:1/-1}
   .dfilters .legend{margin-left:0}
 }
+.mcard .go{cursor:pointer}
+.mcard .t.go:hover{text-decoration:underline}
+.mcard .th.go:hover img{filter:brightness(1.12)}

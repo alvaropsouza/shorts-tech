@@ -79,8 +79,8 @@ function cutCard(s) {
     : apr ? `<button class="btn go" data-m="open">Publicar ${apr}</button>` : '<button class="btn ghost" data-m="open">Ver cortes</button>';
   const old = oldAudio(s);
   return `<div class="mcard${!rev && !apr ? ' done' : ''}" data-src="${esc(s.id)}">
-    ${thumbImg(s.id)}
-    <span class="bd"><span class="t" title="${esc(s.title)}">${esc(s.title)}</span><span class="ch">${esc(s.channel)} · ${plural(s.clips.length, 'corte', 'cortes')}${multiTheme() && s.theme ? ' · ' + esc(themeName(s.theme)) : ''}</span>
+    ${thumbImg(s.id).replace('<span class="th">', '<span class="th go" data-m="open" title="Abrir a mesa de corte">')}
+    <span class="bd"><span class="t go" data-m="open" title="Abrir: ${esc(s.title)}">${esc(s.title)}</span><span class="ch">${esc(s.channel)} · ${plural(s.clips.length, 'corte', 'cortes')}${multiTheme() && s.theme ? ' · ' + esc(themeName(s.theme)) : ''}</span>
       <span class="st">${rev ? `<span class="pill revisar">${rev} a revisar</span>` : ''}${apr ? `<span class="pill aprovado">${apr} ${apr > 1 ? 'prontos' : 'pronto'}</span>` : ''}${pub ? `<span class="pill publicado">${pub} ${pub > 1 ? 'publicados' : 'publicado'}</span>` : ''}</span>
       <span class="strip">${s.clips.slice(0, 8).map(c => `<button class="mini st-${c.status}" data-m="clip" data-c="${c.id}" title="${esc(nn(c.id) + ' · ' + c.title)} (${STATE_LABEL[c.status].toLowerCase()})">${(c.thumbs || [])[0] ? `<img src="${c.thumbs[0].url}" alt="" loading="lazy">` : ''}</button>`).join('')}${s.clips.length > 8 ? `<span class="more">+${s.clips.length - 8}</span>` : ''}</span>
       ${old ? `<span class="ch warn">${old} com áudio antigo (96 kHz): abra e use ⋯ Vídeo › Renderizar de novo</span>` : ''}
