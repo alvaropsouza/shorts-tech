@@ -7,12 +7,20 @@ import {loadDisc} from './discover.js';
 // focus: índice do Restaurar que ganha o foco ao re-renderizar, ou 'empty' (botão Esvaziar)
 export async function openTrash(focus = null) {
   const d = $('#trashDlg');
-  if (!d.open) d.showModal();
   const body = $('#trashBody'), act = $('#trashActions');
+  const close = '<button class="btn ghost" data-t="close">Fechar</button>';
+  // abrindo de novo: não mostra (nem deixa clicar) a lista da última vez enquanto busca a atual
+  if (!d.open) {
+    $('#trashSum').textContent = '';
+    body.innerHTML = '<p class="empty-note">Abrindo a lixeira…</p>';
+    act.innerHTML = close;
+    d.showModal();
+  }
+  body.setAttribute('aria-busy', 'true');
   let t;
   try { t = await api('/api/trash'); } catch (e) { body.innerHTML = `<p class="empty-note">Não deu para ler a lixeira: ${esc(e.message)}</p>`; return; }
+  finally { body.removeAttribute('aria-busy'); }
   $('#nTrash').textContent = t.items.length || ''; trashCount();
-  const close = '<button class="btn ghost" data-t="close">Fechar</button>';
   if (!t.items.length) {
     $('#trashSum').textContent = '';
     body.innerHTML = '<p class="empty-note">A lixeira está vazia. Cortes e vídeos apagados ficam aqui até você esvaziar.</p>';
