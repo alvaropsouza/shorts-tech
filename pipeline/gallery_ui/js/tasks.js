@@ -1,6 +1,6 @@
 // Tarefas em segundo plano: acompanhamento (/api/version), avisos quando acabam, gaveta "Tarefas", log.
 import {$, esc, nn, fmtLen, hhmm, plural, api, toast, fail, notify, askNotify, active, running} from './util.js';
-import {S, UI, srcOf} from './state.js';
+import {S, UI, srcOf, find, warnings} from './state.js';
 import {load, renderStage, paintRow, rerenderOne} from './desk.js';
 import {loadDisc} from './discover.js';
 import {openSource} from './nav.js';
@@ -16,9 +16,13 @@ function jobDone(j) {
   if (j.kind === 'render') {
     // já na tela esse corte: sem botão; senão "Ver corte" leva até ele (pode estar em outro vídeo)
     const here = UI.view === 'desk' && S.cur && S.cur.source.id === j.vid && S.cur.id === j.clip;
-    notify(ok ? `Corte ${nn(j.clip)} renderizado` : `A renderização do corte ${nn(j.clip)} falhou`, '', ok,
-      !ok ? log : here ? null : {label: 'Ver corte', run: () => openSource(j.vid, j.clip)});
-    return load(here ? `${j.vid}/${j.clip}` : null);
+    const act = !ok ? log : here ? null : {label: 'Ver corte', run: () => openSource(j.vid, j.clip)};
+    if (!ok) { notify(`A renderização do corte ${nn(j.clip)} falhou`, '', false, act); return load(); }
+    // depois de recarregar: o render novo pode ter aviso de QA (abertura fraca, duração…); diz qual
+    return load(here ? `${j.vid}/${j.clip}` : null).then(() => {
+      const c = find(`${j.vid}/${j.clip}`), w = c ? warnings(c) : [];
+      notify(`Corte ${nn(j.clip)} renderizado`, w.length ? `${w.length === 1 ? '1 aviso' : w.length + ' avisos'} (${w[0]}${w.length > 1 ? '…' : ''})` : '', true, act);
+    });
   }
   if (j.kind === 'shorts') {
     // conta depois de recarregar: "5 cortes prontos"; zero corte não é "prontos" (motivo no log)
