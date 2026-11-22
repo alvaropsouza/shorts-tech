@@ -26,7 +26,9 @@ export async function loadDisc(run) {
   if (finished) {
     D.keepRun = false;
     if (d.job.status === 'ok') { toast('Busca concluída'); return loadDisc(); }
-    toast(d.job.status === 'cancelled' ? 'Busca cancelada' : (d.job.reason ? 'A busca falhou: ' + d.job.reason : 'A busca falhou: veja o log'), {error: d.job.status === 'error'});
+    const err = d.job.status === 'error', key = d.job.key || 'discover';
+    toast(d.job.status === 'cancelled' ? 'Busca cancelada' : (d.job.reason ? 'A busca falhou: ' + d.job.reason : 'A busca falhou'),
+      {error: err, act: err && key ? {label: 'Ver log', run: () => openLog(key, 'Busca de vídeos em alta')} : null});
   }
   renderDisc();
   notifyHot(d);
