@@ -51,7 +51,7 @@ function renderStats(cut, prepared) {
   const mx = productMix(all);
   const mixSub = !mx ? '' : mx.judged ? `${mx.pct}% de produto (meta ~${mx.goal}%)` : `${mx.np} de ${mx.n} ${mx.n === 1 ? 'decidido é' : 'decididos são'} de produto`;
   const old = cut.reduce((n, s) => n + oldAudio(s), 0);
-  const tile = (cls, n, label, sub, act) => `<button class="stat ${cls}" ${act ? `data-hs="${act}"` : 'disabled'}><b>${n}</b><span>${label}</span>${sub ? `<small title="${esc(sub)}">${esc(sub)}</small>` : ''}</button>`;
+  const tile = (cls, n, label, sub, act) => `<button class="stat ${cls}${n === 0 ? ' zero' : ''}"${act ? `data-hs="${act}"` : 'disabled'}><b>${n}</b><span>${label}</span>${sub ? `<small title="${esc(sub)}">${esc(sub)}</small>` : ''}</button>`;
   $('#hStats').hidden = !cut.length && !prepared.length;
   $('#hStats').innerHTML = [
     tile(rev ? 'rev hero' : 'rev', rev, rev === 1 ? 'corte a revisar' : 'cortes a revisar', rev ? 'Revisar agora →' : 'nada pendente', rev && 'revisar'),
