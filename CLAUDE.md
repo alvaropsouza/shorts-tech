@@ -25,13 +25,15 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
   `discover.js` tela inicial, `nav.js` rotas, `keys.js` atalhos, `side.js` laterais do player; `window.__mesa` p/ depurar). Mesa: lista de
   cortes | player | painel com abas Publicar/Editar/Detalhes; ao lado do player: transcrição do corte sincronizada
   (`/api/clipwords`, exata via `keeps` no results.json, senão aproximada) e checagem (QA, primeiros 3 s, final,
-  ritmo); zona segura do app do Shorts por cima do vídeo (Z); barra de revisão com "Aprovar e próximo" (A) e volume;
+  ritmo); zona segura do app do Shorts por cima do vídeo (Z); barra de revisão com "Aprovar e próximo" (A) e volume; publicar (P) também pula p/ o próximo pronto;
+  aprovar/publicar/apagar/descartar/tirar palavra-chave têm Desfazer no aviso (Ctrl+Z); ←/→ = ±5 s; seguir tocando
+  ao trocar de corte; clicar palavra da transcrição ou gancho/final da checagem toca dali;
   filtros/busca no topo da lista de cortes; tema claro/escuro (botão ◐: automático → escuro → claro; tokens em `base.css`); ações do vídeo no menu "⋯ Vídeo" (renderizar
   todos de novo, liberar source.mp4, excluir); gaveta "Tarefas" (G) com progresso/log/cancelar/tentar de novo;
   estados revisar/aprovado/publicado → `output/<id>/status.json` (migra `published.json`),
   atalhos (`?`), apagar corte/vídeo → `output/.lixeira/` com restaurar; `work/<id>` só é
   apagado se marcado (definitivo)
-  Tela inicial = "Seus vídeos" (fontes com cortes) + "Vídeos em alta"; a mesa de corte abre por vídeo
+  Tela inicial = "Seus vídeos" (fontes com cortes) + "Vídeos em alta" (lado a lado a partir de 1700 px; tile "em disco" soma a lixeira); a mesa de corte abre por vídeo
   (`#v/<id>`, Esc/← Vídeos volta). "Excluir vídeo" leva output/<id> + work/<id> juntos para a lixeira
   (restaurável; espaço só sai ao esvaziar). "Bloquear canal" → `"block": true` no discover.json
   (some do ranking e discover.py ignora). Descobrir: ranking do discover.py, roda discover/prepare em segundo plano (jobs em memória,
