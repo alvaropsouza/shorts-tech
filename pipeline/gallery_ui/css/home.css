@@ -1,6 +1,7 @@
 /* Tela inicial: colar link, Seus vídeos, Vídeos em alta (descobrir) e diálogos de tema/login. */
 .home{min-height:0;overflow-y:auto;padding:4px 20px 40px}
 body[data-view=desk] .home{display:none}
+body[data-view=home]{background:var(--bg-img) center/cover no-repeat fixed,var(--bg)}
 .home>*{max-width:1500px;margin-left:auto;margin-right:auto}
 .addurl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:16px 0}
 .addurl input[type=url]{flex:1 1 320px;min-width:0;background:var(--surface);border:1px solid var(--line-2);border-radius:var(--r);padding:9px 12px}

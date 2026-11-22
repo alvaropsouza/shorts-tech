@@ -1873,7 +1873,7 @@ class Handler(BaseHTTPRequestHandler):
             if not f.is_file() or UI.resolve() not in f.parents:
                 return self._send(404, b"not found", "text/plain")
             ctype = {".js": "text/javascript", ".css": "text/css"}.get(f.suffix, mimetypes.guess_type(f.name)[0] or "application/octet-stream")
-            return self._send(200, f.read_bytes(), ctype + "; charset=utf-8")
+            return self._send(200, f.read_bytes(), ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""))
         if path == "/api/shorts":
             return self._json(collect())
         if path == "/api/discover":
