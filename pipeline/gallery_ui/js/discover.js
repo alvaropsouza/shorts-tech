@@ -254,7 +254,10 @@ $('#dKw').addEventListener('click', async e => {
   if (add && curTheme()) return saveTheme(themeBody(curTheme(), {queries: [...curTheme().queries, add.dataset.kwadd]}), `"${add.dataset.kwadd}" virou palavra-chave`);
   const del = e.target.closest('[data-kwdel]'), t = curTheme(); if (!del || !t) return;
   if (t.queries.length === 1) return toast('Deixe pelo menos uma palavra-chave');
-  await saveTheme(themeBody(t, {queries: t.queries.filter((_, i) => i !== +del.dataset.kwdel)}));
+  const i = +del.dataset.kwdel, q = t.queries[i];
+  if (await saveTheme(themeBody(t, {queries: t.queries.filter((_, j) => j !== i)})))
+    toast(`"${q}" saiu das palavras-chave`, {undo: () => { const tt = curTheme(); if (!tt || tt.queries.includes(q)) return;
+      const qs = [...tt.queries]; qs.splice(Math.min(i, qs.length), 0, q); saveTheme(themeBody(tt, {queries: qs}), `"${q}" voltou`); }});
 });
 $('#dKw').addEventListener('keydown', async e => {
   if (e.target.id !== 'dKwIn' || e.key !== 'Enter') return;
