@@ -57,13 +57,15 @@ function renderStats(cut, prepared) {
     tile('apr', apr, apr === 1 ? 'pronto para publicar' : 'prontos para publicar', apr ? 'abre o próximo' : '', apr && 'aprovado'),
     tile('', pub, pub === 1 ? 'publicado' : 'publicados', mixSub, null),
     tile('', prepared.length, 'para cortar', prepared.length ? 'baixados, sem cortes' : '', prepared.length && 'cut'),
-    tile(old ? 'bad quiet' : 'quiet', fmtBytes(disk), 'em disco', freeable ? `${fmtBytes(freeable)} liberáveis (tudo publicado)` : src ? `${fmtBytes(src)} em vídeos baixados` : '', null),
+    // lixeira ainda ocupa disco até esvaziar: entra no total e o tile abre a lixeira
+    tile(old ? 'bad quiet' : 'quiet', fmtBytes(disk + (S.trashBytes || 0)), 'em disco', S.trashBytes ? `${fmtBytes(S.trashBytes)} na lixeira: esvaziar →` : freeable ? `${fmtBytes(freeable)} liberáveis (tudo publicado)` : src ? `${fmtBytes(src)} em vídeos baixados` : '', S.trashBytes ? 'trash' : null),
     ...(old ? [tile('bad', old, 'com áudio antigo', 'renderize de novo pelo ⋯ Vídeo', null)] : []),
   ].join('');
 }
 $('#hStats').addEventListener('click', e => {
   const b = e.target.closest('[data-hs]'); if (!b) return;
   const st = b.dataset.hs;
+  if (st === 'trash') return $('#trashBtn').click();
   if (st === 'cut') return $('#mGrid .mcard.ready')?.scrollIntoView({behavior: 'smooth', block: 'center'});
   const s = S.data.find(x => x.clips.some(c => c.status === st)), c = s && s.clips.find(x => x.status === st);
   if (c) openSource(s.id, c.id);

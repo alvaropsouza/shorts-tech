@@ -1,7 +1,7 @@
 // Lixeira: cortes e vídeos apagados, restaurar, esvaziar (definitivo).
 import {$, esc, nn, fmtBytes, api, toast, fail} from './util.js';
 import {D} from './state.js';
-import {load} from './desk.js';
+import {load, trashCount} from './desk.js';
 import {loadDisc} from './discover.js';
 
 export async function openTrash() {
@@ -10,7 +10,7 @@ export async function openTrash() {
   const body = $('#trashBody'), act = $('#trashActions');
   let t;
   try { t = await api('/api/trash'); } catch (e) { body.innerHTML = `<p class="empty-note">Não deu para ler a lixeira: ${esc(e.message)}</p>`; return; }
-  $('#nTrash').textContent = t.items.length || '';
+  $('#nTrash').textContent = t.items.length || ''; trashCount();
   const close = '<button class="btn ghost" data-t="close">Fechar</button>';
   if (!t.items.length) {
     $('#trashSum').textContent = '';

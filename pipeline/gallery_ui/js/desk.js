@@ -26,7 +26,11 @@ export async function load(selectKey) {
 }
 
 export async function trashCount() {
-  try { const t = await api('/api/trash'); $('#nTrash').textContent = t.items.length || ''; } catch {}
+  try {
+    const t = await api('/api/trash'); $('#nTrash').textContent = t.items.length || '';
+    const changed = S.trashBytes !== t.bytes; S.trashBytes = t.bytes || 0;
+    if (changed && UI.view === 'home') renderHome();  // tile "em disco" conta a lixeira
+  } catch {}
 }
 
 /* ---------- lista de cortes ---------- */
