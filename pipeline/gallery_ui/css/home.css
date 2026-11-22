@@ -6,7 +6,7 @@ body[data-view=desk] .home{display:none}
 .addurl input[type=url]{flex:1 1 320px;min-width:0;background:var(--surface);border:1px solid var(--line-2);border-radius:var(--r);padding:9px 12px}
 .addurl input[type=url]:focus{border-color:var(--ink-2);outline:none}
 .addurl label{font-size:13px;color:var(--ink-2);display:flex;gap:5px;align-items:center;white-space:nowrap}
-.addurl label input{accent-color:var(--film)}
+.addurl label input{accent-color:var(--ink)}
 .hstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;padding:2px 0 6px}
 .stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:11px 14px;text-align:left;display:flex;flex-direction:column;gap:2px;box-shadow:var(--shadow);color:var(--ink);min-width:0}
 button.stat:hover:not(:disabled){border-color:var(--ink-2)}
@@ -14,6 +14,12 @@ button.stat:disabled{cursor:default}
 .stat b{font:700 28px/1 var(--display);font-stretch:70%}
 .stat span{font-size:13px;color:var(--ink-2)}
 .stat small{font-size:12px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stat.hero{grid-column:span 2;background:var(--btn);border-color:var(--btn);color:var(--btn-ink);flex-direction:row;align-items:center;gap:14px;flex-wrap:wrap}
+.stat.hero b,.stat.rev.hero b{font-size:40px;color:inherit}
+.stat.hero span{color:inherit;font-size:15px;font-weight:700}
+.stat.hero small{color:inherit;opacity:.75;font-size:13px;margin-left:auto}
+button.stat.hero:hover:not(:disabled){border-color:var(--btn);filter:brightness(1.15)}
+.stat.quiet{background:none;box-shadow:none;border-style:dashed}
 .stat.rev b{color:var(--amber)}.stat.apr b{color:var(--green)}.stat.bad b{color:var(--red)}
 .dhead{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px;padding:14px 0 12px}
 .dhead h2{margin:0;font:800 25px/1 var(--display);font-stretch:70%}
@@ -29,6 +35,21 @@ button.stat:disabled{cursor:default}
 .mcard .ch{font-size:12px;color:var(--ink-3)}
 .mcard .ch.warn{color:var(--red)}
 .mcard .st{display:flex;gap:6px;flex-wrap:wrap}
+.mcard .strip{display:flex;gap:4px;align-items:flex-end}
+.mcard .mini{width:22px;aspect-ratio:9/16;padding:0;border:0;border-radius:3px;overflow:hidden;background:var(--film);position:relative}
+.mcard .mini img{width:100%;height:100%;object-fit:cover;display:block}
+.mcard .mini::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--amber)}
+.mcard .mini.st-aprovado::after{background:var(--green)}
+.mcard .mini.st-publicado::after{background:var(--ink-3)}
+.mcard .mini.st-publicado img{opacity:.55}
+.mcard .mini:hover{outline:2px solid var(--ink);outline-offset:1px}
+.mcard .strip .more{font-size:11px;color:var(--ink-3);font-weight:700;align-self:center}
+/* esqueleto enquanto carrega */
+.skel{pointer-events:none}
+.skel .th,.skel i{background:linear-gradient(90deg,var(--sunk) 25%,var(--line) 50%,var(--sunk) 75%);background-size:300% 100%;animation:shimmer 1.4s ease-in-out infinite}
+.skel i{display:block;height:12px;border-radius:4px}
+.skel i.w1{width:90%;height:14px}.skel i.w2{width:55%}.skel i.w3{width:35%;height:26px;margin-top:auto}
+@keyframes shimmer{from{background-position:100% 0}to{background-position:0 0}}
 .mcard .acts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:auto;padding-top:4px}
 .mcard .acts .linkbtn{font-size:12px;color:var(--ink-3)}
 .mcard.done{opacity:.75}
@@ -41,7 +62,7 @@ button.stat:disabled{cursor:default}
 .dfilters .legend{margin-left:auto;font-size:12px;color:var(--ink-3)}
 .chip{border:1px solid var(--line-2);background:var(--surface);border-radius:99px;padding:4px 11px;font-size:13px;color:var(--ink-2)}
 .chip:hover{border-color:var(--ink-2)}
-.chip[aria-pressed=true]{background:var(--film);border-color:var(--film);color:#fff}
+.chip[aria-pressed=true]{background:var(--btn);border-color:var(--btn);color:var(--btn-ink)}
 .chip.theme[aria-pressed=true]::before{content:"✓ "}
 .dniche{display:inline-flex;align-items:center;gap:8px}
 .dniche .sel{font-weight:600}
@@ -68,8 +89,8 @@ button.stat:disabled{cursor:default}
 .jobline.err{color:var(--red)}
 .ckchip{border:1px solid var(--line-2);background:var(--surface);border-radius:99px;padding:4px 11px 4px 9px;font-size:12px;color:var(--ink-2);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .ckchip::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--ink-3)}
-.ckchip.ok{color:#1E5039;border-color:#9CC9B3}.ckchip.ok::before{background:var(--green)}
-.ckchip.bad{color:#7E1A1E;border-color:#E3A3A6;background:var(--red-bg)}.ckchip.bad::before{background:var(--red)}
+.ckchip.ok{color:var(--green-ink);border-color:var(--green-line)}.ckchip.ok::before{background:var(--green)}
+.ckchip.bad{color:var(--red-ink);border-color:var(--red-line);background:var(--red-bg)}.ckchip.bad::before{background:var(--red)}
 .dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:16px}
 .vcard{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--shadow)}
 .vcard.dim{opacity:.55}
@@ -88,9 +109,9 @@ button.stat:disabled{cursor:default}
 .stats span{font-size:11px;color:var(--ink-3)}
 .stats .up b{color:var(--red)}
 .tags{display:flex;flex-wrap:wrap;gap:4px}
-.tag{font-size:12px;background:var(--green-bg);color:#1E5039;border-radius:3px;padding:2px 6px}
+.tag{font-size:12px;background:var(--green-bg);color:var(--green-ink);border-radius:3px;padding:2px 6px}
 .tag.via{background:var(--sunk);color:var(--ink-2)}
-.tag.theme{background:var(--blue-bg);color:#22406E}
+.tag.theme{background:var(--blue-bg);color:var(--blue-ink)}
 .tag.up{background:var(--red-bg);color:var(--red);font-weight:600}
 .perm3{display:inline-flex;border:1px solid var(--line-2);border-radius:var(--r);overflow:hidden;font-size:12px}
 .perm3 button{border:0;background:none;padding:2px 7px;color:var(--ink-2)}
@@ -129,5 +150,6 @@ button.stat:disabled{cursor:default}
   .home{padding:4px 12px 24px}
   .mgrid,.dgrid{grid-template-columns:1fr}
   .mcard{grid-template-columns:120px minmax(0,1fr)}
+  .stat.hero{grid-column:1/-1}
   .dfilters .legend{margin-left:0}
 }

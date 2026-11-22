@@ -1,6 +1,6 @@
 // Tela inicial: colar link do YouTube e "Seus vídeos" (fontes já cortadas + preparadas sem cortes).
-import {$, esc, fmtLen, fmtBytes, plural, api, toast, fail, copy, askNotify, store, ytUrl, running} from './util.js';
-import {S, D, UI, multiTheme, themeName, themeOpts, pickTheme, allThemes, oldAudio, srcOf} from './state.js';
+import {$, esc, nn, fmtLen, fmtBytes, plural, api, toast, fail, copy, askNotify, store, ytUrl, running} from './util.js';
+import {S, D, UI, STATE_LABEL, multiTheme, themeName, themeOpts, pickTheme, allThemes, oldAudio, srcOf} from './state.js';
 import {openSource} from './nav.js';
 import {deleteVideo, freeSource} from './desk.js';
 import {loadDisc, vstate} from './discover.js';
@@ -54,11 +54,11 @@ function renderStats(cut, prepared) {
   const tile = (cls, n, label, sub, act) => `<button class="stat ${cls}" ${act ? `data-hs="${act}"` : 'disabled'}><b>${n}</b><span>${label}</span>${sub ? `<small title="${esc(sub)}">${esc(sub)}</small>` : ''}</button>`;
   $('#hStats').hidden = !cut.length && !prepared.length;
   $('#hStats').innerHTML = [
-    tile('rev', rev, 'a revisar', rev ? 'abre o próximo' : 'nada pendente', rev && 'revisar'),
+    tile(rev ? 'rev hero' : 'rev', rev, rev === 1 ? 'corte a revisar' : 'cortes a revisar', rev ? 'Revisar agora →' : 'nada pendente', rev && 'revisar'),
     tile('apr', apr, apr === 1 ? 'pronto para publicar' : 'prontos para publicar', apr ? 'abre o próximo' : '', apr && 'aprovado'),
     tile('', pub, pub === 1 ? 'publicado' : 'publicados', pct == null ? '' : `${pct}% de produto (meta ~${goal}%)`, null),
     tile('', prepared.length, 'para cortar', prepared.length ? 'baixados, sem cortes' : '', prepared.length && 'cut'),
-    tile(old ? 'bad' : '', fmtBytes(disk), 'em disco', freeable ? `${fmtBytes(freeable)} liberáveis (tudo publicado)` : src ? `${fmtBytes(src)} em vídeos baixados` : '', null),
+    tile(old ? 'bad quiet' : 'quiet', fmtBytes(disk), 'em disco', freeable ? `${fmtBytes(freeable)} liberáveis (tudo publicado)` : src ? `${fmtBytes(src)} em vídeos baixados` : '', null),
     ...(old ? [tile('bad', old, 'com áudio antigo', 'renderize de novo pelo ⋯ Vídeo', null)] : []),
   ].join('');
 }
@@ -80,6 +80,7 @@ function cutCard(s) {
     ${thumbImg(s.id)}
     <span class="bd"><span class="t" title="${esc(s.title)}">${esc(s.title)}</span><span class="ch">${esc(s.channel)} · ${plural(s.clips.length, 'corte', 'cortes')}${multiTheme() && s.theme ? ' · ' + esc(themeName(s.theme)) : ''}</span>
       <span class="st">${rev ? `<span class="pill revisar">${rev} a revisar</span>` : ''}${apr ? `<span class="pill aprovado">${apr} ${apr > 1 ? 'prontos' : 'pronto'}</span>` : ''}${pub ? `<span class="pill publicado">${pub} ${pub > 1 ? 'publicados' : 'publicado'}</span>` : ''}</span>
+      <span class="strip">${s.clips.slice(0, 8).map(c => `<button class="mini st-${c.status}" data-m="clip" data-c="${c.id}" title="${esc(nn(c.id) + ' · ' + c.title)} (${STATE_LABEL[c.status].toLowerCase()})">${(c.thumbs || [])[0] ? `<img src="${c.thumbs[0].url}" alt="" loading="lazy">` : ''}</button>`).join('')}${s.clips.length > 8 ? `<span class="more">+${s.clips.length - 8}</span>` : ''}</span>
       ${old ? `<span class="ch warn">${old} com áudio antigo (96 kHz): abra e use ⋯ Vídeo › Renderizar de novo</span>` : ''}
       <span class="acts">${main}${!rev && !apr && s.source_bytes ? `<button class="btn ghost sm" data-m="freesrc" title="Todos publicados: o vídeo baixado não é mais necessário">Liberar ${fmtBytes(s.source_bytes)}</button>` : ''}<span class="spacer"></span><button class="linkbtn" data-m="del">Excluir</button></span></span></div>`;
 }
@@ -100,6 +101,7 @@ $('#mGrid').addEventListener('click', async e => {
   const card = b.closest('.mcard'), m = b.dataset.m || b.dataset.va, id = card.dataset.src || card.dataset.ready;
   if (m === 'ckhelp') return $('#ckDlg').showModal();
   const p = ((D.data && D.data.prepared) || []).find(x => x.id === id);
+  if (m === 'clip') return openSource(card.dataset.src, +b.dataset.c);
   if (m === 'open') {
     const s = srcOf(card.dataset.src);
     const next = s && (s.clips.find(c => c.status === 'revisar') || s.clips.find(c => c.status === 'aprovado'));

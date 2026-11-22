@@ -37,14 +37,15 @@ function rowHtml(c) {
   const pic = th ? `<img src="${th.url}" alt="" loading="lazy">` : `<video muted preload="metadata" src="${c.url}#t=1"></video>`;
   const rr = active(r) ? `<span class="rr">${r.status === 'queued' ? 'na fila' : `renderizando ${r.progress && r.progress.pct != null ? r.progress.pct + '%' : '…'}`}</span>`
     : r && r.status === 'error' ? '<span class="wn">render falhou</span>' : '';
-  return `<span class="th">${pic}</span><span class="bd">
-      <span class="top"><span class="num">${nn(c.id)}</span><span>${fmtDur(c.duration)}</span>${c.kind === 'produto' ? '<span>· produto</span>' : ''}</span>
+  // estado = faixa de cor na miniatura; o texto só aparece quando sai do padrão (a revisar)
+  return `<span class="th">${pic}<span class="du">${fmtDur(c.duration)}</span></span><span class="bd">
+      <span class="top"><span class="num">${nn(c.id)}</span>${c.kind === 'produto' ? '<span class="kd">produto</span>' : ''}</span>
       <span class="t">${esc(c.title)}</span>
-      <span class="ft"><span class="pill ${c.status}">${STATE_LABEL[c.status]}</span>${w.length ? `<span class="wn" title="${esc(w.join('\n'))}">! ${w.length > 1 ? w.length + ' avisos' : 'aviso'}</span>` : ''}${rr}</span></span>`;
+      <span class="ft">${c.status !== 'revisar' ? `<span class="pill ${c.status}">${STATE_LABEL[c.status]}</span>` : ''}${w.length ? `<span class="wn" title="${esc(w.join('\n'))}">! ${w.length > 1 ? w.length + ' avisos' : 'aviso'}</span>` : ''}${rr}</span></span>`;
 }
 
 export function renderClips() {
-  const box = $('#clips');
+  const box = $('#clipList');
   const s = srcOf(S.src);
   if (!s) { box.innerHTML = '<p class="none">Nenhum vídeo aberto.</p>'; return; }
   const v = visible();
@@ -59,6 +60,7 @@ export function paintRow(c) {
   const tmp = document.createElement('div'); tmp.innerHTML = rowHtml(c);
   r.querySelector('.bd').replaceWith(tmp.querySelector('.bd'));
   if (!th.querySelector('img') && (c.thumbs || [])[0]) th.replaceWith(tmp.querySelector('.th'));
+  else th.querySelector('.du').textContent = fmtDur(c.duration);
 }
 $('#clips').addEventListener('click', e => {
   const r = e.target.closest('.crow'); if (!r) return;
