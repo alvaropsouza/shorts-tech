@@ -36,6 +36,9 @@ export async function trashCount() {
 /* ---------- lista de cortes ---------- */
 const rowOf = c => c && document.querySelector(`.crow[data-key="${CSS.escape(keyOf(c))}"]`);
 
+// nome para leitor de tela: número, título, estado, duração e avisos (o texto visível começa pela duração)
+const rowLabel = c => `Corte ${nn(c.id)}: ${c.title} · ${STATE_LABEL[c.status].toLowerCase()} · ${fmtDur(c.duration)}${c.kind === 'produto' ? ' · produto' : ''}${warnings(c).length ? ` · ${warnings(c).length} ${warnings(c).length > 1 ? 'avisos' : 'aviso'}` : ''}`;
+
 function rowHtml(c) {
   const w = warnings(c), r = c.render, th = (c.thumbs || [])[0];
   const pic = th ? `<img src="${th.url}" alt="" loading="lazy">` : `<video muted preload="metadata" src="${c.url}#t=1"></video>`;
@@ -54,12 +57,13 @@ export function renderClips() {
   if (!s) { box.innerHTML = '<p class="none">Nenhum vídeo aberto.</p>'; return; }
   const v = visible();
   box.innerHTML = `<div class="hd"><b>Cortes</b><span>${v.length === s.clips.length ? plural(s.clips.length, 'corte', 'cortes') : `${v.length} de ${s.clips.length}`}</span></div>`
-    + v.map(c => `<button class="crow st-${c.status}" data-key="${esc(keyOf(c))}" aria-current="${S.cur === c}">${rowHtml(c)}</button>`).join('')
+    + v.map(c => `<button class="crow st-${c.status}" data-key="${esc(keyOf(c))}" aria-current="${S.cur === c}" aria-label="${esc(rowLabel(c))}">${rowHtml(c)}</button>`).join('')
     + (v.length ? '' : '<p class="none">Nenhum corte com esse filtro. Clique em “Todos” ou limpe a busca.</p>');
 }
 export function paintRow(c) {
   const r = rowOf(c); if (!r) return;
   r.className = `crow st-${c.status}` + (r.classList.contains('okflash') ? ' okflash' : ''); r.setAttribute('aria-current', String(S.cur === c));
+  r.setAttribute('aria-label', rowLabel(c));
   const th = r.querySelector('.th');  // mantém a miniatura (não recarrega o vídeo)
   const tmp = document.createElement('div'); tmp.innerHTML = rowHtml(c);
   r.querySelector('.bd').replaceWith(tmp.querySelector('.bd'));
