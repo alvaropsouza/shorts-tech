@@ -158,3 +158,5 @@ dialog .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px;fl
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
 .trsum{font:400 14px/1 var(--text);color:var(--ink-3);margin-left:6px}
+/* toque: links-botão e × pequenos ganham área de ~32 px no celular (o texto não muda) */
+@media (max-width:900px){.linkbtn{padding:8px 4px;margin:-8px -4px}}

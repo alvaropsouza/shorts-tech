@@ -179,3 +179,4 @@ button.stat.hero:hover:not(:disabled){border-color:var(--btn);filter:brightness(
 .permw{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .permw small{font-size:11px;color:var(--ink-3)}
 .stat.zero:not(.hero){opacity:.6;box-shadow:none}  /* nada a fazer aqui: menos peso que os tiles com trabalho */
+@media (max-width:900px){.kw button{padding:6px 10px}.perm3 button{padding:6px 10px}}  /* área de toque */
