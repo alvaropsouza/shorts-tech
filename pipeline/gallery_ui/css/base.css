@@ -12,7 +12,7 @@
   --film:#1C2026;        /* fundo do vídeo, botão principal */
   --red:#C42A2F;         /* atenção, apagar, atual */
   --red-bg:#FBEDEE;
-  --green:#2F7D5B;       /* aprovado, publicado, feito */
+  --green:#2B7655;       /* aprovado, publicado, feito (≥ 4,8:1 sobre --green-bg e --sunk) */
   --green-bg:#E9F4EE;
   --amber:#9A6200;       /* aviso */
   --amber-bg:#FFF4DC;
