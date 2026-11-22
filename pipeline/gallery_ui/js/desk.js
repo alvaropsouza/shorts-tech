@@ -27,7 +27,8 @@ export async function load(selectKey) {
 
 export async function trashCount() {
   try {
-    const t = await api('/api/trash'); $('#nTrash').textContent = t.items.length || '';
+    const t = await api('/api/trash'), n = t.items.length; $('#nTrash').textContent = n || '';
+    $('#trashBtn').setAttribute('aria-label', n ? `Lixeira, ${n} ${n === 1 ? 'item' : 'itens'} (${fmtBytes(t.bytes)})` : 'Lixeira, vazia');
     const changed = S.trashBytes !== t.bytes; S.trashBytes = t.bytes || 0;
     if (changed && UI.view === 'home') renderHome();  // tile "em disco" conta a lixeira
   } catch {}
