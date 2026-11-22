@@ -174,3 +174,5 @@ button.stat.hero:hover:not(:disabled){border-color:var(--btn);filter:brightness(
 .mcard .go{cursor:pointer}
 .mcard .t.go:hover{text-decoration:underline}
 .mcard .th.go:hover img{filter:brightness(1.12)}
+.permw{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.permw small{font-size:11px;color:var(--ink-3)}

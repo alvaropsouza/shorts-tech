@@ -387,7 +387,7 @@ function card(v, rank) {
     </a>
     <div class="vbody">
       <a class="t" href="${esc(v.url || ytUrl(v.id))}" target="_blank" rel="noopener" title="${esc(v.title)}">${esc(v.title)}</a>
-      <div class="ch"><span>${esc(v.channel)} · ${fmtAge(v.age_days || 0)}</span><span class="perm3" role="group" aria-label="Permissão de corte do canal">${p3}</span></div>
+      <div class="ch"><span>${esc(v.channel)} · ${fmtAge(v.age_days || 0)}</span><span class="permw"><small>autoriza cortes?</small><span class="perm3" role="group" aria-label="O canal autoriza cortes?">${p3}</span></span></div>
       <div class="stats">
         <div><b>${fmtN(v.views)}</b><span>views</span></div>
         ${v.vel_measured ? `<div title="Views por dia medidas desde a busca anterior (média desde a publicação: ${fmtN(v.heat)}/dia)"><b>${fmtN(v.vel)}</b><span>/dia agora</span></div>`
