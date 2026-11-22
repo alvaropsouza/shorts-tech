@@ -2,6 +2,7 @@
 // lista de trechos na ordem da edição (mover começo/fim palavra a palavra, reordenar, tirar, criar) e legenda.
 import {$, $$, esc, nn, fmtTs, fmtDur, api, toast, fail, confirmBox, showMenu, closeMenu, menuOpen, active} from './util.js';
 import {VOL} from './player.js';
+import {UI} from './state.js';
 import {startRender} from './desk.js';
 
 const T = {c: null, words: [], segs: [], sel: 0, fix: {}, n0: 0, lo: 0, hi: 1, pending: null, stopAt: null, preview: null, nowK: -1, tab: 'segs'};
@@ -39,12 +40,15 @@ export async function openEditor(c) {
   if (d.source_url && vid.dataset.src !== d.source_url) { vid.src = d.source_url; vid.dataset.src = d.source_url; }
   vid.volume = VOL.v; vid.muted = VOL.m;
   setTab('segs');
-  ed.hidden = false;
+  ed.hidden = false; behind(true);
   renderAll();
   if (d.source_url) { const a = segA(T.segs[0]); if (vid.readyState) vid.currentTime = a; else vid.addEventListener('loadedmetadata', () => { vid.currentTime = a; }, {once: true}); }
   scrollToWord(T.segs[0].si);
   $('#ePlayAll').focus();  // Salvar começa desativado: foco no 1º controle do editor, não na mesa por baixo
 }
+
+// editor por cima: mesa e barra do topo ficam inertes (Tab não sai do editor, leitor de tela não lê o que está atrás)
+function behind(on) { for (const el of [$('.desk'), $('.bar')]) el.inert = on; }
 
 const dirty = () => Object.keys(T.fix).length > 0 || T.segs.map(g => g.id).join(',') !== T.order0
   || T.segs.some(g => g.si !== g.si0 || g.ei !== g.ei0);
@@ -52,7 +56,8 @@ const dirty = () => Object.keys(T.fix).length > 0 || T.segs.map(g => g.id).join(
 export async function closeEditor(ask = true) {
   if (ask && dirty() && !(await confirmBox({title: 'Descartar as mudanças?', body: 'Os trechos e as correções de legenda deste corte voltam como estavam.', ok: 'Descartar'}))) return;
   stopPlay(); closeMenu();
-  ed.hidden = true;
+  ed.hidden = true; behind(false);
+  if (UI.view === 'desk') $('#trimBtn').focus();  // volta para onde estava
 }
 $('#eCancel').onclick = () => closeEditor();
 
