@@ -160,7 +160,10 @@ async function setKind(c, k) {
 function infoTab(c) {
   const s = c.source, segs = c.segments || [], tot = segs.reduce((n, [a, b]) => n + (b - a), 0) || 1;
   const perm = String(s.permission || '?').toLowerCase();
-  return `${c.why ? `<div class="why"><b>Por que esse corte</b><br>${esc(c.why)}</div>` : ''}
+  // why vem como "Gancho: … | Meio (~25 s): … | Payoff: …": vira lista, rótulo em negrito
+  const parts = String(c.why || '').split(/\s+\|\s+/).filter(Boolean);
+  const whyHtml = parts.length > 1 ? `<ul>${parts.map(p => { const m = /^([^:]{1,30}):\s+(.*)$/s.exec(p); return `<li>${m ? `<b>${esc(m[1])}:</b> ${esc(m[2])}` : esc(p)}</li>`; }).join('')}</ul>` : esc(c.why);
+  return `${c.why ? `<div class="why"><b>Por que esse corte</b>${parts.length > 1 ? '' : '<br>'}${whyHtml}</div>` : ''}
     <dl class="facts">
       <dt>Duração</dt><dd>${fmtDur(c.duration)}${c.score != null ? ` · score ${esc(c.score)}` : ''}</dd>
       <dt>Tipo</dt><dd>${c.kind === 'produto' ? 'produto' : 'conteúdo'}</dd>

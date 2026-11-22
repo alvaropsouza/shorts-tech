@@ -220,6 +220,8 @@ body:not([data-view=desk]) .desk{display:none}
 .facts dt{color:var(--ink-3)}
 .facts dd{margin:0;overflow-wrap:anywhere}
 .why{background:var(--sunk);border-radius:var(--r);padding:10px 12px;font-size:14px;margin:14px 0 0}
+.why ul{margin:6px 0 0;padding-left:16px;display:flex;flex-direction:column;gap:5px}
+.why li b{font-weight:700;color:var(--ink)}
 .dsec{font:700 12px/1 var(--display);font-stretch:90%;color:var(--ink-3);text-transform:uppercase;letter-spacing:.07em;margin:22px 0 8px}
 .seglist{list-style:none;margin:0;padding:0;counter-reset:sg}
 .seglist li{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);font-size:13px}
