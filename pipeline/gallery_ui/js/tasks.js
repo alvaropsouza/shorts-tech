@@ -67,8 +67,12 @@ function badge(jobs) {
   const n = run + wait;
   b.hidden = !n;
   b.className = n ? (run ? 'badge' : 'badge wait') : '';
-  b.innerHTML = run ? `${n}` : `${n}`;
-  $('#tasksBtn').title = n ? `${run} rodando ou na fila${wait ? `, ${wait} esperando nova tentativa` : ''}` : 'Nenhuma tarefa rodando';
+  b.textContent = n || '';
+  // estado + o que é a gaveta (o title do HTML sumia no 1º poll); aria-label p/ não ler só "Tarefas 2"
+  const st = n ? `${run} rodando ou na fila${wait ? `, ${wait} esperando nova tentativa` : ''}` : 'nenhuma rodando';
+  const t = $('#tasksBtn');
+  t.title = `Tarefas em segundo plano (preparo, cortes, render, capas): ${st} (G)`;
+  t.setAttribute('aria-label', `Tarefas, ${st}`);
 }
 
 /* ---------- gaveta ---------- */
