@@ -136,6 +136,10 @@ $('#addUrl').addEventListener('submit', async e => {
   e.preventDefault();
   const url = $('#urlIn').value.trim(), cut = e.submitter && e.submitter.value === 'cut';
   if (!url) return;
+  if (!YT_RE.test(url)) {
+    $('#urlIn').setCustomValidity('Cole um link de vídeo do YouTube (youtube.com/watch?v=…, youtu.be/…, /shorts/ ou /live/)');
+    $('#urlIn').reportValidity(); $('#urlIn').focus(); return;
+  }
   askNotify();
   try {
     await api('/api/prepare', {url, max_height: Q720() ? 720 : null, then_shorts: cut, theme: $('#urlTheme').value || null});
@@ -144,6 +148,7 @@ $('#addUrl').addEventListener('submit', async e => {
   } catch (err) { return fail('Não deu', err); }
   loadDisc(); kickPoll();
 });
+$('#urlIn').addEventListener('input', e => e.target.setCustomValidity(''));
 // colou um link do YouTube na tela inicial (fora de um campo): vai direto para a caixa
 document.addEventListener('paste', e => {
   if (UI.view !== 'home' || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
