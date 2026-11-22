@@ -145,7 +145,10 @@ button.stat.hero:hover:not(:disabled){border-color:var(--btn);filter:brightness(
 #themeDlg label.f small{font-weight:400;color:var(--ink-3)}
 #themeDlg textarea.field{min-height:110px}
 #themeDlg textarea#thP{min-height:150px;font-size:13px}
-#themeDlg form{max-height:72vh;overflow:auto}
+#themeDlg form{max-height:76vh;overflow:auto;padding-right:4px}
+#themeDlg:has(#thForm:not([hidden])){width:min(820px,calc(100vw - 32px))}
+#themeDlg form textarea.field{field-sizing:content;max-height:46vh}  /* cresce com o texto: uma rolagem só */
+#themeDlg form .actions{position:sticky;bottom:0;background:var(--surface);margin:12px 0 0;padding:12px 0 2px;border-top:1px solid var(--line)}  /* Salvar sempre à vista */
 #themeDlg .chans{display:flex;flex-wrap:wrap;gap:4px 14px;max-height:140px;overflow:auto;font-size:13px}
 #themeDlg .chans label{display:flex;gap:5px;align-items:center}
 #themeDlg .check{display:flex;gap:6px;align-items:center;font-size:13px;margin-top:6px}
