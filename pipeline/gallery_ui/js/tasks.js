@@ -1,5 +1,5 @@
 // Tarefas em segundo plano: acompanhamento (/api/version), avisos quando acabam, gaveta "Tarefas", log.
-import {$, esc, nn, fmtLen, hhmm, api, toast, fail, notify, askNotify, active, running} from './util.js';
+import {$, esc, nn, fmtLen, hhmm, plural, api, toast, fail, notify, askNotify, active, running} from './util.js';
 import {S, UI, srcOf} from './state.js';
 import {load, renderStage, paintRow, rerenderOne} from './desk.js';
 import {loadDisc} from './discover.js';
@@ -21,10 +21,16 @@ function jobDone(j) {
     return load(here ? `${j.vid}/${j.clip}` : null);
   }
   if (j.kind === 'shorts') {
-    const p = load().then(() => loadDisc());
-    notify(ok ? 'Cortes prontos' : 'A geração de cortes falhou', t.replace(/^Gerando cortes: /, ''), ok,
-      !ok ? log : j.vid ? {label: 'Abrir vídeo', run: () => p.then(() => openSource(j.vid))} : null);
-    return p;
+    // conta depois de recarregar: "5 cortes prontos"; zero corte não é "prontos" (motivo no log)
+    const name = t.replace(/^Gerando cortes: /, '');
+    return load().then(() => {
+      const n = j.vid ? (srcOf(j.vid)?.clips.length ?? 0) : null;
+      if (!ok) notify('A geração de cortes falhou', name, false, log);
+      else if (n === 0) notify('O Claude não gerou nenhum corte', name, false, log);
+      else notify(n ? plural(n, 'corte pronto', 'cortes prontos') : 'Cortes prontos', name, true,
+        j.vid ? {label: 'Abrir vídeo', run: () => openSource(j.vid)} : null);
+      return loadDisc();
+    });
   }
   if (j.kind === 'prepare') {
     // "Preparar e cortar" já encadeia os cortes; senão o próximo passo fica no próprio aviso
