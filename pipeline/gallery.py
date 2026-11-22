@@ -1483,12 +1483,15 @@ def theme_save(d: dict) -> dict:
     keywords = [k.strip() for k in d.get("keywords") or [] if str(k).strip()]
     if not name:
         raise ApiError("dê um nome ao tema")
-    if not queries:
-        raise ApiError("o tema precisa de pelo menos uma busca")
+    only = d.get("only_channels")
     cfg = _channels_cfg()
     themes = discover_themes(cfg)
     tid = str(d.get("id") or "")
     t = next((x for x in themes if x["id"] == tid), None)
+    if only is None:
+        only = bool(t and t.get("only_channels"))
+    if not queries and not only:
+        raise ApiError("o tema precisa de pelo menos uma busca (ou use só os seus canais)")
     if t is None:
         tid, n = slug(name), 2
         base = tid
@@ -1499,6 +1502,10 @@ def theme_save(d: dict) -> dict:
     tags = [("#" + h.strip().lstrip("#")) for h in str(d.get("hashtags") or "").replace(",", " ").split() if h.strip("# ")]
     t.update(name=name, queries=queries, keywords=keywords,
              profile=str(d.get("profile") or "").strip(), hashtags=tags)
+    if only:  # buscas do YouTube desligadas: o ranking sai só dos canais escolhidos
+        t["only_channels"] = True
+    else:
+        t.pop("only_channels", None)
     if "product_goal" in d:  # % de cortes de produto que o nicho mira (meta do card "publicados" e do /shorts)
         g = d.get("product_goal")
         if g in (None, ""):
@@ -1733,6 +1740,91 @@ def set_block(channel, blocked=True, url=None, channel_id=None) -> dict:
     return {"ok": True}
 
 
+CHANNEL_RE = re.compile(r"^(?:https?://)?(?:www\.|m\.)?youtube\.com/(@[\w.\-%]+|channel/UC[\w-]{22}|c/[\w.\-%]+|user/[\w.\-%]+)", re.I)
+
+
+def channel_url(raw) -> str:
+    """'@Akitando', 'youtube.com/@Akitando/videos', '.../channel/UC…' → canonical channel url."""
+    s = str(raw or "").strip()
+    if re.fullmatch(r"@[\w.\-]+", s):
+        return "https://www.youtube.com/" + s
+    if re.fullmatch(r"UC[\w-]{22}", s):
+        return "https://www.youtube.com/channel/" + s
+    m = CHANNEL_RE.match(s)
+    if not m:
+        raise ApiError("cole o link do canal (youtube.com/@nome) ou o @nome")
+    return "https://www.youtube.com/" + m.group(1)
+
+
+def _resolve_channel(url: str) -> dict:
+    """Name and id of a channel (1 flat request on its uploads; without login first)."""
+    import yt_dlp
+    from common import ydl_auth
+    last = None
+    for extra in ({}, ydl_auth()):
+        opts = {"quiet": True, "no_warnings": True, "extract_flat": True, "playlistend": 1,
+                "skip_download": True, **extra}
+        try:
+            with yt_dlp.YoutubeDL(opts) as y:
+                r = y.extract_info(url + "/videos", download=False) or {}
+        except Exception as e:  # noqa: BLE001
+            last = e
+            continue
+        name = r.get("channel") or r.get("uploader") or re.sub(r" - (Videos|Vídeos)$", "", r.get("title") or "")
+        if name:
+            return {"name": name.strip(), "channel_id": r.get("channel_id") or r.get("id")}
+        if not extra:
+            continue
+    msg = str(last or "").splitlines()[0][:160] if last else ""
+    raise ApiError("não achei esse canal no YouTube" + (f" ({msg})" if msg else ""))
+
+
+def channel_add(d: dict) -> dict:
+    """Hand-picked channel for a theme: its recent uploads enter every search of that theme."""
+    url = channel_url(d.get("url"))
+    cfg = _channels_cfg()
+    themes = discover_themes(cfg)
+    tid = str(d.get("theme") or "")
+    if not any(t["id"] == tid for t in themes):
+        raise ApiError("tema não encontrado")
+    chans = cfg.setdefault("channels", [])
+    c = next((x for x in chans if x.get("url") and x["url"].rstrip("/").lower() == url.lower()), None)
+    if c is None:
+        info = _resolve_channel(url)
+        c = next((x for x in chans if _norm(x.get("name")) == _norm(info["name"])
+                  or (info["channel_id"] and x.get("channel_id") == info["channel_id"])), None)
+        if c is None:
+            c = {"name": info["name"], "url": url, "permission": "?"}
+            chans.append(c)
+        c["url"] = url
+        if info["channel_id"]:
+            c["channel_id"] = info["channel_id"]
+    own = channel_themes(c, themes) if c.get("monitor", True) and not c.get("block") else []
+    c["themes"] = [x for x in own if x != tid] + [tid]
+    c.pop("monitor", None)
+    c.pop("block", None)  # escolher a dedo vale mais que um bloqueio antigo
+    _save_cfg(cfg)
+    return {"ok": True, "name": c["name"], "themes": themes_data(), "channels": sorted(x["name"] for x in _monitorable(cfg) if x.get("name"))}
+
+
+def channel_remove(d: dict) -> dict:
+    """Take a channel out of a theme (it stays in discover.json with its permission)."""
+    cfg = _channels_cfg()
+    themes = discover_themes(cfg)
+    tid, name = str(d.get("theme") or ""), _norm(d.get("name"))
+    c = next((x for x in cfg.get("channels", []) if _norm(x.get("name")) == name), None)
+    if c is None:
+        raise ApiError("canal não encontrado")
+    own = [x for x in channel_themes(c, themes) if x != tid] if c.get("monitor", True) else []
+    if own:
+        c["themes"] = own
+    else:
+        c.pop("themes", None)
+        c["monitor"] = False
+    _save_cfg(cfg)
+    return {"ok": True, "themes": themes_data()}
+
+
 def set_permission(channel, permission, url=None) -> dict:
     if permission not in ("sim", "nao", "?"):
         raise ApiError(f"permissão inválida: {permission}")
@@ -1836,6 +1928,8 @@ POST_ROUTES = {
     "/api/block": lambda d: set_block(d["channel"], d.get("blocked", True), d.get("url"), d.get("channel_id")),
     "/api/discover/run": lambda d: discover_run(d.get("days"), d.get("themes")),
     "/api/themes/save": theme_save,
+    "/api/channels/add": channel_add,
+    "/api/channels/remove": channel_remove,
     "/api/themes/delete": lambda d: theme_delete(d["id"]),
     "/api/themes/select": lambda d: theme_select(d["id"]),
     "/api/discover/auto": discover_auto,

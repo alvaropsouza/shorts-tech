@@ -151,7 +151,9 @@ function renderThemes() {
     + ts.map(x => `<option value="th:${esc(x.id)}"${t && x.id === t.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')
     + (extra.length ? '<optgroup label="Outros nichos">' + extra.map(p => `<option value="pre:${esc(p.name)}">${esc(p.name)}</option>`).join('') + '</optgroup>' : '')
     + '<option value="new">+ Criar nicho…</option></select>'
-    + (t ? `<button class="kwbtn" id="dKwBtn" aria-expanded="${!!D.kwOpen}" aria-controls="dKw">${t.queries.length} palavras-chave</button>` : ''));
+    + (t ? `<button class="kwbtn" id="dKwBtn" aria-expanded="${!!D.kwOpen}" aria-controls="dKw"${t.only_channels ? ' title="Desligadas: este nicho busca só nos seus canais"' : ''}>${t.queries.length} palavras-chave${t.only_channels ? ' (desligadas)' : ''}</button>`
+      + `<button class="kwbtn" id="dChBtn" aria-expanded="${!!D.chOpen}" aria-controls="dCh" title="Canais que você escolheu: os vídeos recentes deles entram em toda busca deste nicho">${t.channels.length ? t.channels.length + (t.channels.length > 1 ? ' canais' : ' canal') : 'escolher canais'}${t.only_channels ? ' (só eles)' : ''}</button>` : ''));
+  renderChans(t, d, dis);
   const kw = $('#dKw');
   kw.hidden = !t || !D.kwOpen;
   // vídeos do ranking que cada busca trouxe (só se a última busca incluiu este nicho)
@@ -170,7 +172,8 @@ function renderThemes() {
     return hits[q] ? `${hits[q]} ${hits[q] > 1 ? 'vídeos' : 'vídeo'} no ranking da última busca vieram daqui` : 'Nenhum vídeo do ranking da última busca veio daqui: candidata a sair';
   };
   const filtHeavy = q => { const st = qs[q]; return st && st.eligible >= 2 && st.eligible - st.on_topic >= st.eligible / 2; };
-  if (t && D.kwOpen) kw.innerHTML = `<span class="lbl">Cada palavra-chave vira uma busca no YouTube. Tire ou some termos para afunilar o nicho <b>${esc(t.name)}</b>.${hits ? ' O número = vídeos que ela pôs no ranking da última busca'
+  kw.classList.toggle('off', !!(t && t.only_channels));
+  if (t && D.kwOpen) kw.innerHTML = `<span class="lbl">${t.only_channels ? '<b>Desligadas:</b> este nicho está em "só meus canais" (troque em canais). ' : ''}Cada palavra-chave vira uma busca no YouTube. Tire ou some termos para afunilar o nicho <b>${esc(t.name)}</b>.${hits ? ' O número = vídeos que ela pôs no ranking da última busca'
       + (t.queries.some(q => !hits[q]) ? '; apagada = não trouxe nenhum (candidata a sair)' : '')
       + (t.queries.some(filtHeavy) ? '; ⚠ = o filtro de assunto barrou metade ou mais do que ela achou' : '') + '.' : ''}</span>`
     + t.queries.map((q, i) => `<span class="kw${hits && !hits[q] ? ' zero' : ''}${filtHeavy(q) ? ' filt' : ''}" title="${esc(kwTitle(q))}">${esc(q)}${hits ? `<i>${hits[q] || 0}${filtHeavy(q) ? ' ⚠' : ''}</i>` : ''}<button data-kwdel="${i}" title="Tirar" aria-label="Tirar ${esc(q)}"${dis}>×</button></span>`).join('')
@@ -184,6 +187,56 @@ function renderThemes() {
   tf.hidden = inRun.length < 2;
   patch(tf, '<option value="">Todos os nichos</option>' + inRun.map(id => `<option value="${esc(id)}"${id === D.f.theme ? ' selected' : ''}>${esc(themeName(id))}</option>`).join(''));
 }
+// canais escolhidos a dedo: uploads recentes entram em toda busca do nicho; "só meus canais" desliga as buscas
+function renderChans(t, d, dis) {
+  const box = $('#dCh');
+  box.hidden = !t || !D.chOpen;
+  if (!t || !D.chOpen) return;
+  const n = {};  // vídeos no ranking da última busca vindos de cada canal
+  for (const v of d.items) if ((v.themes || []).includes(t.id)) n[normName(v.channel)] = (n[normName(v.channel)] || 0) + 1;
+  const ran = d.items.some(v => (v.themes || []).includes(t.id));
+  box.innerHTML = `<span class="lbl">Os vídeos recentes dos canais abaixo entram em toda busca do nicho <b>${esc(t.name)}</b> (o filtro de assunto do nicho continua valendo; o de formato não).${ran ? ' O número = vídeos do canal no ranking da última busca.' : ''}</span>`
+    + `<div class="chrow"><span class="chmode" role="group" aria-label="De onde vêm os vídeos">`
+    + `<button data-chmode="0" aria-pressed="${!t.only_channels}"${dis}>Buscas + meus canais</button>`
+    + `<button data-chmode="1" aria-pressed="${!!t.only_channels}"${dis}>Só meus canais</button></span></div>`
+    + (t.channels.length ? t.channels.map(c => `<span class="kw" title="${ran ? (n[normName(c)] || 0) + ' no ranking da última busca' : ''}">${esc(c)}${ran ? `<i>${n[normName(c)] || 0}</i>` : ''}<button data-chdel="${esc(c)}" title="Tirar do nicho" aria-label="Tirar ${esc(c)}"${dis}>×</button></span>`).join('')
+      : '<span class="meta-sub">Nenhum canal ainda.</span>')
+    + `<input class="wide" id="dChIn" placeholder="+ link do canal (youtube.com/@nome) e Enter" maxlength="200"${dis}>`;
+}
+async function addChannel(url, t, inp) {
+  if (inp) inp.disabled = true;
+  try {
+    const r = await api('/api/channels/add', {url, theme: t.id});
+    D.data.themes = r.themes; D.data.channels = r.channels;
+    toast(`${r.name} entrou nos canais de ${t.name}`, {undo: () => api('/api/channels/remove', {name: r.name, theme: t.id}).then(x => { D.data.themes = x.themes; renderThemes(); toast(`${r.name} saiu`); }).catch(err => fail('Não deu', err))});
+    renderThemes(); renderHome(); renderDisc(); return true;
+  } catch (err) { fail('Não deu para adicionar o canal', err); if (inp) inp.disabled = false; return false; }
+}
+$('#dCh').addEventListener('click', async e => {
+  const t = curTheme(); if (!t) return;
+  const m = e.target.closest('[data-chmode]');
+  if (m) {
+    const only = m.dataset.chmode === '1';
+    if (only === !!t.only_channels) return;
+    if (only && !t.channels.length) return toast('Adicione pelo menos um canal antes');
+    return saveTheme(themeBody(t, {only_channels: only}), only ? `${t.name}: agora busca só nos seus canais` : `${t.name}: buscas + seus canais`);
+  }
+  const del = e.target.closest('[data-chdel]'); if (!del) return;
+  const name = del.dataset.chdel;
+  if (t.only_channels && t.channels.length === 1) return toast('É o último canal: volte para "Buscas + meus canais" antes de tirar');
+  try {
+    const r = await api('/api/channels/remove', {name, theme: t.id});
+    D.data.themes = r.themes; renderThemes(); renderHome();
+    toast(`${name} saiu dos canais de ${t.name}`);
+  } catch (err) { fail('Não deu', err); }
+});
+$('#dCh').addEventListener('keydown', async e => {
+  if (e.target.id !== 'dChIn' || e.key !== 'Enter') return;
+  const url = e.target.value.trim(), t = curTheme(); if (!url || !t) return;
+  toast('Procurando o canal no YouTube…');
+  if (await addChannel(url, t, e.target)) $('#dChIn').focus();
+});
+
 function pickNiche(id) {
   D.sel = [id]; store.set('shorts-niche', id); renderThemes();
   api('/api/themes/select', {id}).catch(() => {});  // vira o padrão do discover.py e da busca diária
@@ -248,6 +301,7 @@ $('#dThemes').addEventListener('change', async e => {
   if (r) { D.kwOpen = true; pickNiche(r.id); } else renderThemes();
 });
 $('#dThemes').addEventListener('click', e => {
+  if (e.target.closest('#dChBtn')) { D.chOpen = !D.chOpen; renderThemes(); if (D.chOpen) $('#dChIn').focus(); return; }
   if (!e.target.closest('#dKwBtn')) return;
   D.kwOpen = !D.kwOpen; renderThemes();
   if (D.kwOpen) $('#dKwIn').focus();
@@ -407,6 +461,7 @@ function card(v, rank) {
       </div>
       <div class="vmore">${prep ? '' : '<button class="linkbtn" data-va="cmd" title="Copia o comando para colar no Claude Code">Copiar /shorts</button>'}
         <button class="linkbtn" data-va="hide">${v.hidden ? 'Restaurar' : 'Descartar'}</button>
+        ${(curTheme() && !curTheme().channels.some(c => normName(c) === normName(v.channel))) ? `<button class="linkbtn" data-va="addch" title="Os próximos vídeos de ${esc(v.channel)} entram em toda busca do nicho ${esc(curTheme().name)}">+ meus canais</button>` : ''}
         <button class="linkbtn" data-va="block" title="Nunca mais mostrar vídeos de ${esc(v.channel)} no Descobrir">Bloquear canal</button></div>
     </div>
   </article>`;
@@ -443,6 +498,7 @@ $('#dGrid').addEventListener('click', async e => {
       if (!(await confirmBox({title: `Bloquear ${v.channel}?`, body: `${n} ${n > 1 ? 'vídeos somem' : 'vídeo some'} desta lista e as próximas buscas ignoram o canal. Dá para desbloquear em "Canais bloqueados".`, ok: 'Bloquear canal'}))) return;
       await api('/api/block', {channel: v.channel, url: v.channel_url, channel_id: v.channel_id}); toast(`${v.channel} bloqueado`);
     }
+    else if (a === 'addch') { const t = curTheme(); if (t && v.channel_url) await addChannel(v.channel_url, t); else toast('Canal sem endereço nesta busca'); }
     else if (a === 'retry') { await api('/api/jobs/retry', {key: v.job ? v.job.key : 'prepare:' + id}); toast('Tentando de novo'); }
     else if (a === 'see') return openSource(id);
   } catch (err) { return fail('Não deu', err); }

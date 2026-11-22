@@ -15,6 +15,7 @@ the top N per theme so a busy niche doesn't crowd out the others.
 How it ranks (no API key, yt-dlp only):
   1. Candidates from YouTube searches (each theme's "queries", recent uploads only) and
      from the latest uploads of monitored channels (config "channels", by theme).
+     A theme with "only_channels": true skips the searches: only its hand-picked channels.
   2. Long videos only (>= min_duration): those are what yields cuts.
      Format (discover.json "format": "podcast"): searches get "podcast" appended when the
      query has no podcast word, and a search result only counts if it looks like a podcast
@@ -594,6 +595,8 @@ def main() -> None:
     # (query, theme id): the same search text under two themes runs once
     queries: dict[str, list[str]] = {}
     for t in themes:
+        if t.get("only_channels") and not a.query:  # nicho "só meus canais": sem busca no YouTube
+            continue
         for q in t["queries"]:
             queries.setdefault(q, []).append(t["id"])
     all_channels = cfg.get("channels", [])
@@ -602,6 +605,12 @@ def main() -> None:
         {**c, "_themes": [x for x in channel_themes(c, all_themes) if x in tids]}
         for c in all_channels if c.get("monitor", True) and c.get("url") and not c.get("block")]
     channels = [c for c in channels if c["_themes"]]
+    for t in themes:
+        if t.get("only_channels") and not a.query:
+            n = sum(t["id"] in c["_themes"] for c in channels)
+            log(f"[fontes] {t['name']}: só os canais escolhidos ({n}), sem buscas")
+    if not queries and not channels:
+        sys.exit("ERRO: nicho só com os seus canais, mas nenhum canal foi adicionado")
     # lista de bloqueio (galeria → "Bloquear canal"): nunca entram no ranking
     bl_chans = [c for c in all_channels if c.get("block")]
     bl_names = {c.get("name", "").strip().lower() for c in bl_chans if c.get("name")}

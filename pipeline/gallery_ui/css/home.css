@@ -88,6 +88,14 @@ button.stat.hero:hover:not(:disabled){border-color:var(--btn);filter:brightness(
 .kw button:hover{color:var(--red)}
 .dkw input{border:1px dashed var(--line-2);background:none;border-radius:99px;padding:3px 10px;font-size:12px;width:200px;color:var(--ink)}
 .dkw .linkbtn{margin-left:auto;font-size:12px;color:var(--ink-3)}
+.kw a{color:inherit;text-decoration:none}
+.kw a:hover{text-decoration:underline}
+.dkw.off .kw{opacity:.5}
+.chmode{display:inline-flex;border:1px solid var(--line-2);border-radius:99px;overflow:hidden;width:max-content}
+.chmode button{background:none;border:0;padding:3px 12px;font-size:12px;color:var(--ink-2)}
+.chmode button[aria-pressed=true]{background:var(--ink);color:var(--surface)}
+.dkw .chrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;width:100%}
+.dkw input.wide{width:300px}
 .runbox{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .jobline{font-size:13px;color:var(--ink-3);max-width:52ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .jobline.err{color:var(--red)}
