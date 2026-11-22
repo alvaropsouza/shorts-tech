@@ -74,6 +74,11 @@ function renderDisc() {
   line.title = line.textContent;
   $$('.chip[data-df]').forEach(b => b.setAttribute('aria-pressed', String(!!D.f[b.dataset.df])));
   const list = discVisible(), grid = $('#dGrid');
+  // filtro escondendo parte do ranking: diz quanto e dá para limpar (filtros ficam salvos entre visitas)
+  // base = o que apareceria sem filtros (descartados só contam se "Mostrar descartados" estiver ligado)
+  const base = d.items.filter(v => D.f.showHidden || !v.hidden).length, fc = $('#dFcount'), hid = base - list.length;
+  fc.hidden = hid <= 0 || !list.length;
+  fc.innerHTML = `mostrando ${list.length} de ${base} · <button class="linkbtn" data-clearf>limpar filtros</button>`;
   if (!d.items.length) { grid.innerHTML = '<p class="empty-note">Nenhuma busca feita ainda. Clique em <b>Buscar agora</b>: leva uns minutos (procura pelas palavras-chave e canais do nicho escolhido).</p>'; return; }
   if (!list.length) {
     const on = $$('.chip[data-df]').filter(b => D.f[b.dataset.df] && b.dataset.df !== 'showHidden').map(b => b.textContent.trim().toLowerCase());
@@ -418,10 +423,9 @@ $('#dGrid').addEventListener('click', async e => {
   loadDisc();
 });
 $$('.chip[data-df]').forEach(b => b.onclick = () => { D.f[b.dataset.df] = !D.f[b.dataset.df]; saveF(); renderDisc(); });
-$('#dGrid').addEventListener('click', e => {
-  if (!e.target.closest('#dClearF')) return;
-  D.f = {hideCut: false, onlyOk: false, product: false, showHidden: false, theme: ''}; saveF(); renderDisc();
-});
+const clearF = () => { D.f = {hideCut: false, onlyOk: false, product: false, showHidden: false, theme: ''}; saveF(); renderDisc(); };
+$('#dGrid').addEventListener('click', e => { if (e.target.closest('#dClearF')) clearF(); });
+$('#dFcount').addEventListener('click', e => { if (e.target.closest('[data-clearf]')) clearF(); });
 $('#dRun').onchange = e => { D.keepRun = e.target.value !== D.data.runs[0]; loadDisc(e.target.value); };
 $('#dRunBtn').onclick = async () => {
   try { await api('/api/discover/run', {days: +$('#dDays').value, themes: D.sel}); D.keepRun = false; toast('Buscando vídeos em alta: leva uns minutos'); }
