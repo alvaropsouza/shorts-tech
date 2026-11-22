@@ -26,7 +26,7 @@ export async function renderSide(c) {
   if (!d || !d.words.length) { $('#trWords').innerHTML = '<span class="muted">Sem transcrição para este corte.</span>'; renderCheck(c, null); return; }
   c._words = d.words;
   $('#trWords').innerHTML = d.words.map((w, i) => `<span data-i="${i}"${w.p < 0.5 ? ' class="doubt" title="O Whisper ficou em dúvida nesta palavra"' : ''}>${esc(w.w)}</span>`).join(' ');
-  $('#trNote').textContent = d.exact ? 'clique numa palavra para ir até ela' : 'tempo aproximado';
+  $('#trNote').textContent = d.exact ? 'clique numa palavra para tocar dali' : 'tempo aproximado';
   $('#trNote').title = d.exact ? '' : 'Este corte foi renderizado antes de a galeria guardar os pontos exatos. Renderizar de novo (aba Detalhes) deixa a palavra acesa no tempo certo.';
   renderCheck(c, d.words);
   sync();
@@ -82,7 +82,7 @@ player.addEventListener('loadedmetadata', () => { lastIdx = -2; sync(); });
 $('#trWords').addEventListener('click', e => {
   const s = e.target.closest('span[data-i]'); if (!s || !shown?._words) return;
   player.currentTime = shown._words[+s.dataset.i].s + 0.01;
-  if (player.paused) sync();
+  if (player.paused) player.play().catch(() => sync());  // ouvir dali é o motivo do clique
 });
 
 /* zona segura */
