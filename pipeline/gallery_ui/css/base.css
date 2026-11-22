@@ -8,7 +8,7 @@
   --line-2:#C9D1D9;      /* bordas de controle */
   --ink:#15181C;         /* texto */
   --ink-2:#4A545F;       /* texto secundário */
-  --ink-3:#77828D;       /* rótulos, dicas */
+  --ink-3:#616C77;       /* rótulos, dicas (≥ 4,5:1 sobre branco e --sunk) */
   --film:#1C2026;        /* fundo do vídeo, botão principal */
   --red:#C42A2F;         /* atenção, apagar, atual */
   --red-bg:#FBEDEE;
