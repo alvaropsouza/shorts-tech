@@ -75,8 +75,8 @@ function pubTab(c) {
       <div class="under"><button class="linkbtn" data-a="gotoedit">editar</button><button class="btn" data-a="title">Copiar título<kbd>T</kbd></button></div>
       ${len > TITLE_MAX ? `<p class="hint bad">O YouTube corta depois de ${TITLE_MAX} caracteres. Encurte na aba Editar.</p>` : ''}`,
       isDone(c, 'title'), `<small class="chars${len > TITLE_MAX ? ' over' : ''}">${len}/${TITLE_MAX}</small>`)}
-    ${step('desc', 3, 'Colar a descrição', `<div class="readbox desc">${esc(c.description)}${c.hashtags.length ? `<span class="tags">${esc(c.hashtags.join(' '))}</span>` : ''}</div>
-      <div class="under"><button class="linkbtn" data-a="gotoedit">editar</button><span class="btns"><button class="btn ghost" data-a="tags">Só hashtags</button><button class="btn" data-a="desc">Copiar descrição<kbd>D</kbd></button></span></div>
+    ${step('desc', 3, 'Colar a descrição', `<div class="readbox desc${S.descOpen ? ' open' : ''}" data-a="descmore" title="${S.descOpen ? 'Recolher' : 'Ver a descrição inteira'}">${esc(c.description)}${c.hashtags.length ? `<span class="tags">${esc(c.hashtags.join(' '))}</span>` : ''}</div>
+      <div class="under"><span class="btns"><button class="linkbtn" data-a="descmore">${S.descOpen ? 'recolher' : 'ver tudo'}</button><button class="linkbtn" data-a="gotoedit">editar</button></span><span class="btns"><button class="btn ghost" data-a="tags">Só hashtags</button><button class="btn" data-a="desc">Copiar descrição<kbd>D</kbd></button></span></div>
       ${credit === false ? `<p class="hint bad">Falta o crédito da música “${esc(musicName(c.music))}” (licença CC BY). Cole na descrição pela aba Editar.</p>` : credit ? '<p class="hint good">Crédito da música incluído.</p>' : ''}`, isDone(c, 'desc'))}
     ${step('capa', 4, 'Escolher a capa', capas(c), isDone(c, 'capa'))}
     ${step('prod', 5, 'Marcar produtos', prods.length ? prods.map((p, i) => `<div class="prod"><b>${esc(p.name)}</b>${p.why ? `<div class="w">${esc(p.why)}</div>` : ''}
@@ -215,6 +215,7 @@ document.querySelector('.panel').addEventListener('click', e => {
   else if (a === 'rerender') rerenderOne(c);
   else if (a === 'rlog') openLog(c.render.key, `Renderização do corte ${nn(c.id)}`);
   else if (a === 'rretry') rerenderOne(c);
+  else if (a === 'descmore') { if (!getSelection().toString()) { S.descOpen = !S.descOpen; renderBody(true); } }
   else if (a === 'perm') {
     const ch = c.source.channel, p = b.dataset.p;
     api('/api/permission', {channel: ch, permission: p})

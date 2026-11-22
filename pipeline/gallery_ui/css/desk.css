@@ -174,8 +174,9 @@ body:not([data-view=desk]) .desk{display:none}
 .step h3 small{font:400 12px/1 var(--text);color:var(--ink-3)}
 .readbox{background:var(--sunk);border-radius:var(--r);padding:9px 11px;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;position:relative}
 .readbox.title{font-weight:700}
-.readbox.desc{max-height:96px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 75%,transparent)}
-.readbox .tags{display:block;color:var(--blue);margin-top:6px}
+.readbox.desc{max-height:96px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 75%,transparent);cursor:pointer}
+.readbox.desc:hover{outline:1px solid var(--line-2)}
+.readbox.desc.open{max-height:none;-webkit-mask-image:none}.readbox .tags{display:block;color:var(--blue);margin-top:6px}
 .under{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap}
 .chars{font:600 12px/1 var(--display);font-stretch:85%;color:var(--ink-3)}
 .chars.over{color:var(--red)}
