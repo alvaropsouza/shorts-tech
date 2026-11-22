@@ -152,6 +152,7 @@ body:not([data-view=desk]) .desk{display:none}
 .note.warn{background:var(--amber-bg);color:var(--amber-ink)}
 .note ul{margin:4px 0 0;padding-left:18px}
 .note .linkbtn{color:inherit;font-weight:700}
+.note .permact{display:block;margin-top:4px}
 .ptabs{display:flex;gap:2px;padding:0 20px;border-bottom:1px solid var(--line)}
 .ptabs button{border:0;background:none;padding:9px 12px 10px;font-weight:700;font-size:14px;color:var(--ink-3);border-bottom:2px solid transparent;margin-bottom:-1px;display:flex;gap:6px;align-items:center}
 .ptabs button:hover{color:var(--ink)}

@@ -22,7 +22,8 @@ function permNote(s) {
   const p = String(s.permission || '?').toLowerCase(), ch = esc(s.channel || 'canal');
   if (['sim', 'ok', 'yes'].includes(p)) return '';
   if (['nao', 'não', 'no'].includes(p)) return `<p class="note bad">${ch} não autoriza cortes. Não publique.</p>`;
-  return `<p class="note warn">Permissão de ${ch} não confirmada. Confirme antes de publicar.</p>`;
+  return `<p class="note warn">Permissão de ${ch} não confirmada. Confirme antes de publicar.
+    <span class="permact">O canal autoriza cortes? <button class="linkbtn" data-a="perm" data-p="sim">sim, autoriza</button> · <button class="linkbtn" data-a="perm" data-p="nao">não autoriza</button></span></p>`;
 }
 
 export function renderPanel() {
@@ -214,6 +215,12 @@ document.querySelector('.panel').addEventListener('click', e => {
   else if (a === 'rerender') rerenderOne(c);
   else if (a === 'rlog') openLog(c.render.key, `Renderização do corte ${nn(c.id)}`);
   else if (a === 'rretry') rerenderOne(c);
+  else if (a === 'perm') {
+    const ch = c.source.channel, p = b.dataset.p;
+    api('/api/permission', {channel: ch, permission: p})
+      .then(() => { for (const s of S.data) if (s.channel === ch) s.permission = p; renderPanel(); toast(p === 'sim' ? `${ch}: autoriza cortes` : `${ch}: não autoriza cortes`); })
+      .catch(e => fail('Não deu para salvar a permissão', e));
+  }
 });
 
 // capas sendo geradas: atualiza só capas/estado, sem recarregar a lista (os vídeos piscariam)
