@@ -53,8 +53,20 @@ export function toast(msg, {undo, error} = {}) {
   clearTimeout(toastTimer);
   // tempo de leitura: ~1,8 s para frases curtas, mais para as longas; erro e desfazer ficam mais
   const read = Math.min(7000, 1400 + String(msg).length * 45);
-  toastTimer = setTimeout(() => t.classList.remove('on'), Math.max(read, undo ? 6000 : error ? 5000 : 1800));
+  toastMs = Math.max(read, undo ? 6000 : error ? 5000 : 1800);
+  if (!held()) toastTimer = setTimeout(() => t.classList.remove('on'), toastMs);
 }
+// mouse ou foco no aviso: não some (dá tempo de alcançar o Desfazer); ao sair, mais um pouco
+let toastMs = 0;
+const held = () => { const t = $('#toast'); return t.matches(':hover') || t.contains(document.activeElement); };
+const hold = on => {
+  clearTimeout(toastTimer);
+  if (!on && $('#toast').classList.contains('on')) toastTimer = setTimeout(() => $('#toast').classList.remove('on'), Math.min(toastMs, 2500));
+};
+$('#toast').addEventListener('pointerenter', () => hold(true));
+$('#toast').addEventListener('pointerleave', () => hold(false));
+$('#toast').addEventListener('focusin', () => hold(true));
+$('#toast').addEventListener('focusout', () => hold(false));
 export const fail = (what, e) => toast(`${what}: ${e.message}`, {error: true});
 
 export async function copy(text, msg) {
