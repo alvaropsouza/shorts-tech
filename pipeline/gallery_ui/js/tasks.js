@@ -121,8 +121,16 @@ export async function renderTasks() {
   try { r = await api('/api/jobs'); } catch (e) { $('#taskList').innerHTML = `<p class="empty-note">Não deu para ler as tarefas: ${esc(e.message)}</p>`; return; }
   LAST = r.jobs;
   const live = r.jobs.filter(running), past = r.jobs.filter(j => !running(j)).slice(0, 15);
-  $('#taskList').innerHTML = (live.length ? `<p class="grp">Agora</p>${live.map(taskHtml).join('')}` : '<p class="empty-note">Nenhuma tarefa rodando. Preparos, cortes do Claude, renders e capas aparecem aqui.</p>')
+  // a lista é refeita a cada poll: guarda o botão com foco (tarefa + ação) para devolver depois
+  const list = $('#taskList'), fb = list.contains(document.activeElement) && document.activeElement.closest('[data-ta]');
+  const fk = fb && [fb.closest('.task').dataset.key, fb.dataset.ta];
+  list.innerHTML = (live.length ? `<p class="grp">Agora</p>${live.map(taskHtml).join('')}` : '<p class="empty-note">Nenhuma tarefa rodando. Preparos, cortes do Claude, renders e capas aparecem aqui.</p>')
     + (past.length ? `<p class="grp">Recentes</p>${past.map(taskHtml).join('')}` : '');
+  if (fk) {
+    const t = [...list.querySelectorAll('.task')].find(x => x.dataset.key === fk[0]);
+    // ação sumiu (ex.: Cancelar depois que terminou): foco no Log da mesma tarefa, senão no fechar
+    (t?.querySelector(`[data-ta=${fk[1]}]`) || t?.querySelector('[data-ta=log]') || $('#tasksX')).focus({preventScroll: true});
+  }
   if (drawerOpen()) listTimer = setTimeout(renderTasks, live.length ? 2000 : 8000);
 }
 $('#taskList').addEventListener('click', async e => {
