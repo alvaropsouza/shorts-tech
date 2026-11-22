@@ -76,7 +76,9 @@ function renderSum() {
   const ov = overlaps();
   $('#eFoot').innerHTML = `<span>${ov ? '<span style="color:var(--red);font-weight:700">Dois trechos se sobrepõem: ajuste antes de salvar.</span>' : 'Tempo estimado já sem os silêncios.'}</span>
     ${dirty() ? '<button class="linkbtn" id="eReset">desfazer tudo</button>' : ''}`;
-  $('#eSave').disabled = ov || !T.segs.length;
+  const d = dirty();
+  $('#eSave').disabled = ov || !T.segs.length || !d;  // sem mudança não há o que renderizar
+  $('#eSave').title = !d ? 'Nada mudou ainda: mova trechos ou corrija a legenda' : ov ? 'Dois trechos se sobrepõem' : 'Grava os trechos e a legenda e renderiza o corte de novo';
   $('#eSegN').textContent = T.segs.length;
 }
 
