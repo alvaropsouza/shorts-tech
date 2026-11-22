@@ -10,3 +10,6 @@ cookies.txt
 
 # capturas do playwright (testes da galeria)
 .playwright-mcp/
+
+# chaves de API (Gemini etc.): nunca versionar
+.env

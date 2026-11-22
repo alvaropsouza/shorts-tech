@@ -17,6 +17,23 @@ OUTPUT = ROOT / "output"
 MODELS = ROOT / "models"
 FONTS = ROOT / "fonts"
 
+
+def _load_dotenv(path: Path = ROOT / ".env") -> None:
+    """KEY=value lines from .env (gitignored) into os.environ; real env vars win."""
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except OSError:
+        return
+    for ln in lines:
+        ln = ln.strip()
+        if not ln or ln.startswith("#") or "=" not in ln:
+            continue
+        k, v = ln.split("=", 1)
+        os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+_load_dotenv()
+
 FACE_MODEL = MODELS / "face_detection_yunet_2023mar.onnx"
 FACE_MODEL_URL = (
     "https://github.com/opencv/opencv_zoo/raw/main/models/"

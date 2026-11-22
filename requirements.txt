@@ -6,3 +6,4 @@ yt-dlp[default]
 nvidia-cublas-cu12
 nvidia-cudnn-cu12>=9,<10
 pillow
+google-genai>=1.0  # capas com IA (pipeline/cover.py)
