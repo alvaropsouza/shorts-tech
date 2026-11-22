@@ -106,7 +106,7 @@ body:not([data-view=desk]) .desk{display:none}
 .chk{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:12px 14px;display:flex;flex-direction:column;gap:8px}
 .chk ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
 .chk li{display:grid;grid-template-columns:18px minmax(0,1fr);gap:6px;font-size:13px;line-height:1.35}
-.chk li::before{content:"!";width:16px;height:16px;border-radius:50%;background:var(--red);color:#fff;font:800 11px/16px var(--display);text-align:center;margin-top:1px}
+.chk li::before{content:"!";width:16px;height:16px;border-radius:50%;background:var(--red);color:var(--on-accent);font:800 11px/16px var(--display);text-align:center;margin-top:1px}
 .chk li.ok::before{content:"✓";background:var(--green)}
 .chk li.info::before{content:"i";background:var(--ink-3)}
 .chk q{display:block;font-size:14px;color:var(--ink);quotes:"“" "”";font-weight:700;line-height:1.35}
@@ -136,7 +136,7 @@ body:not([data-view=desk]) .desk{display:none}
 .rmain .btn.lg kbd{opacity:.75}
 .rmain .is{display:inline-flex;align-items:center;gap:6px;font:700 15px/1 var(--display);font-stretch:85%;color:var(--green);padding:0 4px}
 .rmain .is.pub{color:var(--ink-2)}
-.rmain .is::before{content:"✓";display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--green);color:#fff;font-size:13px}
+.rmain .is::before{content:"✓";display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--green);color:var(--on-accent);font-size:13px}
 .rmain .is.pub::before{background:var(--ink-2)}
 .rtools{display:flex;align-items:center;gap:8px;justify-content:flex-end}
 .rtools #delBtn{margin-left:10px}
@@ -171,7 +171,7 @@ body:not([data-view=desk]) .desk{display:none}
 .step{display:grid;grid-template-columns:28px minmax(0,1fr);gap:0 10px;padding:14px 0;border-bottom:1px solid var(--line)}
 .step:last-child{border-bottom:0}
 .step .n{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font:700 13px/1 var(--display);font-stretch:85%;background:var(--sunk);color:var(--ink-2);margin-top:1px}
-.step.done .n{background:var(--green);color:#fff}
+.step.done .n{background:var(--green);color:var(--on-accent)}
 .step.done .n span{display:none}
 .step.done .n::after{content:"✓";font-size:13px}
 .step h3{margin:2px 0 8px;font:700 15px/1.25 var(--display);font-stretch:88%;display:flex;justify-content:space-between;gap:8px;align-items:baseline}

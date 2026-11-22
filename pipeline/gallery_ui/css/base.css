@@ -23,6 +23,7 @@
   --blue-ink:#22406E; --amber-ink:#6B4500;
   --btn:#1C2026; --btn-ink:#fff; --btn-hover:#000;   /* botão principal (invertido no escuro) */
   --doubt:#FFE7A0;
+  --on-accent:#fff;     /* texto sobre verde/vermelho cheios (escuro no tema escuro: o verde claro não segura branco) */
   --r:6px; --r-lg:10px;
   --shadow:0 1px 2px rgba(21,24,28,.06),0 8px 24px -14px rgba(21,24,28,.22);
   --display:"Archivo",system-ui,sans-serif;
@@ -35,14 +36,14 @@
   --ink:#E8ECF0; --ink-2:#B3BCC6; --ink-3:#8A949F; --film:#0B0D10;
   --red:#F0656A; --red-bg:#3A1C1F; --green:#4CB88A; --green-bg:#16301F; --amber:#E0A33A; --amber-bg:#3A2C10; --blue:#6E9BE0; --blue-bg:#182740;
   --green-ink:#9FDDBF; --green-line:#2E6B4E; --red-ink:#F5B5B8; --red-line:#7A2E33; --blue-ink:#B5CCF0; --amber-ink:#F0CB85;
-  --btn:#E8ECF0; --btn-ink:#111418; --btn-hover:#fff; --doubt:#5A4A14;
+  --btn:#E8ECF0; --btn-ink:#111418; --btn-hover:#fff; --doubt:#5A4A14; --on-accent:#0B0D10;
   --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px -14px rgba(0,0,0,.6);color-scheme:dark}}
 :root[data-theme=dark]{
   --bg:#111418; --bg-img:url(/ui/img/bg-dark.webp); --surface:#1A1E23; --sunk:#232830; --line:#2C323A; --line-2:#3C444E;
   --ink:#E8ECF0; --ink-2:#B3BCC6; --ink-3:#8A949F; --film:#0B0D10;
   --red:#F0656A; --red-bg:#3A1C1F; --green:#4CB88A; --green-bg:#16301F; --amber:#E0A33A; --amber-bg:#3A2C10; --blue:#6E9BE0; --blue-bg:#182740;
   --green-ink:#9FDDBF; --green-line:#2E6B4E; --red-ink:#F5B5B8; --red-line:#7A2E33; --blue-ink:#B5CCF0; --amber-ink:#F0CB85;
-  --btn:#E8ECF0; --btn-ink:#111418; --btn-hover:#fff; --doubt:#5A4A14;
+  --btn:#E8ECF0; --btn-ink:#111418; --btn-hover:#fff; --doubt:#5A4A14; --on-accent:#0B0D10;
   --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px -14px rgba(0,0,0,.6);color-scheme:dark}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;overflow:hidden}
@@ -60,7 +61,7 @@ kbd{font:600 11px/1 var(--display);font-stretch:90%;border:1px solid currentColo
 .empty-note{color:var(--ink-3);margin:8px 0}
 /* erro de carga: o que houve, por quê, e tentar de novo */
 .errbox{display:flex;gap:12px;align-items:flex-start;background:var(--red-bg);border:1px solid var(--red-line);border-radius:var(--r-lg);padding:12px 14px;color:var(--red-ink);max-width:640px;grid-column:1/-1}
-.errbox::before{content:"!";flex:none;width:22px;height:22px;border-radius:50%;background:var(--red);color:#fff;font:800 14px/22px var(--display);text-align:center}
+.errbox::before{content:"!";flex:none;width:22px;height:22px;border-radius:50%;background:var(--red);color:var(--on-accent);font:800 14px/22px var(--display);text-align:center}
 .errbox div{flex:1;min-width:0}
 .errbox b{display:block;color:var(--red)}
 .errbox small{display:block;font-size:13px;overflow-wrap:anywhere;margin-top:2px}
@@ -70,13 +71,13 @@ kbd{font:600 11px/1 var(--display);font-stretch:90%;border:1px solid currentColo
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--btn);background:var(--btn);color:var(--btn-ink);border-radius:var(--r);padding:7px 13px;font-weight:700;font-size:14px;line-height:1.2;text-decoration:none;white-space:nowrap}
 .btn:hover:not(:disabled){background:var(--btn-hover)}
 .btn:disabled{opacity:.45}
-.btn.go{background:var(--green);border-color:var(--green);color:#fff}
+.btn.go{background:var(--green);border-color:var(--green);color:var(--on-accent)}
 .btn.go:hover:not(:disabled){background:var(--green);filter:brightness(.88)}
 .btn.ghost{background:var(--surface);color:var(--ink);border-color:var(--line-2);font-weight:600}
 .btn.ghost:hover:not(:disabled){border-color:var(--ink-2);background:var(--sunk)}
 .btn.quiet{background:none;border-color:transparent;color:var(--ink-2);font-weight:600}
 .btn.quiet:hover:not(:disabled){background:var(--sunk);color:var(--ink)}
-.btn.danger{background:var(--red);border-color:var(--red);color:#fff}
+.btn.danger{background:var(--red);border-color:var(--red);color:var(--on-accent)}
 .btn.danger:hover:not(:disabled){background:var(--red);filter:brightness(.88)}
 .btn.danger-ghost{background:none;border-color:transparent;color:var(--red);font-weight:600}
 .btn.danger-ghost:hover:not(:disabled){border-color:var(--red);background:var(--red-bg)}
@@ -94,7 +95,7 @@ kbd{font:600 11px/1 var(--display);font-stretch:90%;border:1px solid currentColo
 .pill{display:inline-flex;align-items:center;gap:5px;border-radius:99px;padding:2px 9px;font-size:12px;font-weight:700;line-height:1.5;white-space:nowrap;background:var(--sunk);color:var(--ink-2)}
 .pill.revisar{background:var(--amber-bg);color:var(--amber)}
 .pill.aprovado{background:var(--green-bg);color:var(--green)}
-.pill.publicado{background:var(--green);color:#fff}
+.pill.publicado{background:var(--green);color:var(--on-accent)}
 .pill.run{background:var(--blue-bg);color:var(--blue)}
 .pill.err{background:var(--red-bg);color:var(--red)}
 .pill.wait{background:var(--amber-bg);color:var(--amber)}
