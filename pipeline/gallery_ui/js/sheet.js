@@ -1,6 +1,6 @@
 // Painel do corte: cabeçalho (avisos, permissão) + abas Publicar / Editar / Detalhes.
 import {$, $$, esc, nn, fmtTs, fmtDur, fmtBytes, api, toast, fail, copy, store, active} from './util.js';
-import {S, TITLE_MAX, STATE_LABEL, warnings, musicName, isDone, setDone} from './state.js';
+import {S, TITLE_MAX, STATE_LABEL, warnings, musicName, isDone, setDone, goalOf} from './state.js';
 import {player} from './player.js';
 import {paintRow, counts, setStatus, rerenderOne} from './desk.js';
 import {openEditor} from './editor.js';
@@ -98,7 +98,7 @@ function editTab(c) {
     <textarea class="field" id="fDesc" data-e="description">${esc(c.description)}</textarea>
     <label class="f" for="fTags">Hashtags <small>separadas por espaço</small></label>
     <input class="field" id="fTags" data-e="hashtags" value="${esc(c.hashtags.join(' '))}" placeholder="#shorts #tema">
-    <label class="f">Tipo do corte <small>conta na meta de ~30% produto</small></label>
+    <label class="f">Tipo do corte <small>conta na meta de ~${goalOf(c.source)}% produto do nicho</small></label>
     <div class="seg2" role="group" aria-label="Tipo do corte">
       <button data-a="kind" data-k="conteudo" aria-pressed="${c.kind !== 'produto'}">Conteúdo</button><button data-a="kind" data-k="produto" aria-pressed="${c.kind === 'produto'}">Produto</button>
     </div>

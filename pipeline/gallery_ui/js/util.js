@@ -51,7 +51,9 @@ export function toast(msg, {undo, error} = {}) {
   u.onclick = undo ? () => { t.classList.remove('on'); undo(); } : null;
   t.classList.add('on');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('on'), undo ? 6000 : error ? 5000 : 1800);
+  // tempo de leitura: ~1,8 s para frases curtas, mais para as longas; erro e desfazer ficam mais
+  const read = Math.min(7000, 1400 + String(msg).length * 45);
+  toastTimer = setTimeout(() => t.classList.remove('on'), Math.max(read, undo ? 6000 : error ? 5000 : 1800));
 }
 export const fail = (what, e) => toast(`${what}: ${e.message}`, {error: true});
 
@@ -67,7 +69,9 @@ export function confirmBox({title, body, ok, extra = '', danger = true}) {
   $('#cTitle').textContent = title; $('#cBody').textContent = body; $('#cExtra').innerHTML = extra;
   const b = $('#cOk'); b.textContent = ok; b.className = 'btn' + (danger ? ' danger' : ' go');
   d.returnValue = '';
-  d.showModal(); b.focus();
+  d.showModal();
+  // ação que apaga: foco em Cancelar, para um Enter distraído não apagar nada
+  (danger ? d.querySelector('button[value=cancel]') : b).focus();
   return new Promise(res => d.addEventListener('close', () => res(d.returnValue === 'ok'), {once: true}));
 }
 

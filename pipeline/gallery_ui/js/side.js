@@ -26,7 +26,8 @@ export async function renderSide(c) {
   if (!d || !d.words.length) { $('#trWords').innerHTML = '<span class="muted">Sem transcrição para este corte.</span>'; renderCheck(c, null); return; }
   c._words = d.words;
   $('#trWords').innerHTML = d.words.map((w, i) => `<span data-i="${i}"${w.p < 0.5 ? ' class="doubt" title="O Whisper ficou em dúvida nesta palavra"' : ''}>${esc(w.w)}</span>`).join(' ');
-  $('#trNote').textContent = d.exact ? 'clique numa palavra para ir até ela' : 'tempo aproximado · renderize de novo p/ exato';
+  $('#trNote').textContent = d.exact ? 'clique numa palavra para ir até ela' : 'tempo aproximado';
+  $('#trNote').title = d.exact ? '' : 'Este corte foi renderizado antes de a galeria guardar os pontos exatos. Renderizar de novo (aba Detalhes) deixa a palavra acesa no tempo certo.';
   renderCheck(c, d.words);
   sync();
 }

@@ -1,6 +1,6 @@
 // Mesa de corte: lista de cortes do vídeo, player, barra de revisão, apagar, menu "⋯ Vídeo".
 import {$, $$, esc, errBox, nn, fmtDur, fmtBytes, plural, api, toast, fail, confirmBox, askNotify, reduced, active, showMenu, ytUrl} from './util.js';
-import {S, D, UI, STATE_LABEL, keyOf, find, srcOf, warnings, matches, visible, setData, oldAudio} from './state.js';
+import {S, D, UI, STATE_LABEL, keyOf, find, srcOf, warnings, matches, visible, setData, oldAudio, productMix} from './state.js';
 import {player, applyVol, stopPlayer} from './player.js';
 import {renderPanel, watchThumbs} from './sheet.js';
 import {openEditor} from './editor.js';
@@ -76,13 +76,13 @@ export function counts() {
   $('#nWarn').textContent = nw; $('#warnCount').hidden = !nw;
   if (!nw && S.filter === 'aviso') S.filter = '';  // avisos resolvidos: não deixa o filtro preso em zero
   $$('.filters button').forEach(b => b.setAttribute('aria-pressed', String((S.filter || '') === b.dataset.f)));
-  const go = S.list.filter(c => c.status !== 'revisar'), np = go.filter(c => c.kind === 'produto').length;
-  const mix = $('#mix'); mix.hidden = !go.length;
-  if (go.length) {
-    const pct = Math.round(np / go.length * 100);
-    mix.innerHTML = `<b>${pct}%</b> produto`;
-    mix.classList.toggle('off', pct < 20 || pct > 40);
-    mix.title = `${np} de ${go.length} cortes aprovados/publicados (todos os vídeos) são de produto. Meta do canal: ~30% produto, 70% conteúdo.`;
+  // mistura do canal todo (todos os vídeos): só aparece quando já há cortes suficientes para dizer algo
+  const mx = productMix(S.list), mix = $('#mix');
+  mix.hidden = !mx || !mx.judged;
+  if (mx && mx.judged) {
+    mix.innerHTML = `<b>${mx.pct}%</b> produto <small>meta ~${mx.goal}%</small>`;
+    mix.classList.toggle('off', mx.off);
+    mix.title = `${mx.np} de ${mx.n} cortes aprovados/publicados (todos os vídeos) são de produto. Meta dos nichos: ~${mx.goal}% produto.`;
   }
 }
 $$('.filters button').forEach(b => b.onclick = () => setFilter(b.dataset.f));
@@ -157,14 +157,14 @@ $('#rmain').addEventListener('click', e => {
 });
 
 /* ---------- estado ---------- */
-export async function setStatus(c, st) {
+export async function setStatus(c, st, msg = null) {
   if (c.status === st) return;
   const before = c.status; c.status = st;
   const redraw = () => { paintRow(c); counts(); renderStage(); renderPanel(); };
   redraw();
   try {
     await api('/api/status', {source: c.source.id, clip: c.id, status: st});
-    toast({revisar: 'Voltou para a revisar', aprovado: before === 'publicado' ? 'Voltou para aprovado' : 'Corte aprovado', publicado: 'Marcado como publicado'}[st]);
+    toast(msg || {revisar: 'Voltou para a revisar', aprovado: before === 'publicado' ? 'Voltou para aprovado' : 'Corte aprovado', publicado: 'Marcado como publicado'}[st]);
     if (S.filter && S.cur === c && !matches(c)) { renderClips(); select(visible()[0] || null); }
   } catch (e) { c.status = before; redraw(); fail('Não deu para salvar o estado', e); }
 }
@@ -172,7 +172,8 @@ export function toggleApprove(c, advance = false) {
   if (c.status !== 'revisar') return setStatus(c, 'revisar');
   const v = visible(), i = v.indexOf(c);
   const next = advance && ([...v.slice(i + 1), ...v.slice(0, Math.max(i, 0))].find(x => x.status === 'revisar') || null);
-  setStatus(c, 'aprovado');
+  const last = !S.list.some(x => x !== c && x.source === c.source && x.status === 'revisar');
+  setStatus(c, 'aprovado', last ? 'Corte aprovado. Todos os cortes deste vídeo foram revisados: Esc volta para os vídeos' : null);
   const row = rowOf(c);
   if (row && !reduced.matches) { row.classList.remove('okflash'); void row.offsetWidth; row.classList.add('okflash'); row.addEventListener('animationend', () => row.classList.remove('okflash'), {once: true}); }
   if (next) select(next);

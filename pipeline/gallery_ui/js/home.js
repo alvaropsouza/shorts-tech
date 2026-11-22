@@ -1,6 +1,6 @@
 // Tela inicial: colar link do YouTube e "Seus vídeos" (fontes já cortadas + preparadas sem cortes).
 import {$, esc, nn, fmtLen, fmtBytes, plural, api, toast, fail, copy, askNotify, store, ytUrl, running} from './util.js';
-import {S, D, UI, STATE_LABEL, multiTheme, themeName, themeOpts, pickTheme, allThemes, oldAudio, srcOf} from './state.js';
+import {S, D, UI, STATE_LABEL, multiTheme, themeName, themeOpts, pickTheme, allThemes, oldAudio, srcOf, productMix} from './state.js';
 import {openSource} from './nav.js';
 import {deleteVideo, freeSource} from './desk.js';
 import {loadDisc, vstate} from './discover.js';
@@ -13,7 +13,8 @@ $('#q720').onchange = () => store.set('shorts-q720', Q720() ? 1 : 0);
 
 function renderUrlTheme() {
   const sel = $('#urlTheme'), ids = allThemes().map(t => t.id);
-  let cur = sel.value || store.get('shorts-url-theme', '');
+  // escolhido aqui antes > nicho escolhido no Descobrir > 1º tema
+  let cur = sel.value || store.get('shorts-url-theme', '') || (D.sel || [])[0] || '';
   if (!ids.includes(cur)) cur = ids[0] || '';
   sel.hidden = !multiTheme();
   sel.innerHTML = themeOpts(cur);
@@ -46,17 +47,15 @@ function renderStats(cut, prepared) {
   const disk = S.data.reduce((n, s) => n + (s.output_bytes || 0) + (s.work_bytes || 0), 0);
   const src = S.data.reduce((n, s) => n + (s.source_bytes || 0), 0);
   const freeable = cut.filter(s => s.clips.every(c => c.status === 'publicado')).reduce((n, s) => n + (s.source_bytes || 0), 0);
-  const go = all.filter(c => c.status !== 'revisar'), pct = go.length ? Math.round(go.filter(c => c.kind === 'produto').length / go.length * 100) : null;
-  // meta de produto: a de cada nicho (product_goal; padrão 30), ponderada pelos cortes
-  const goalOf = s => { const t = allThemes().find(x => x.id === s.theme) || allThemes()[0]; return t && t.product_goal != null ? t.product_goal : 30; };
-  const goal = go.length ? Math.round(go.reduce((n, c) => n + goalOf(c.source), 0) / go.length) : 30;
+  const mx = productMix(all);
+  const mixSub = !mx ? '' : mx.judged ? `${mx.pct}% de produto (meta ~${mx.goal}%)` : `${mx.np} de ${mx.n} ${mx.n === 1 ? 'decidido é' : 'decididos são'} de produto`;
   const old = cut.reduce((n, s) => n + oldAudio(s), 0);
   const tile = (cls, n, label, sub, act) => `<button class="stat ${cls}" ${act ? `data-hs="${act}"` : 'disabled'}><b>${n}</b><span>${label}</span>${sub ? `<small title="${esc(sub)}">${esc(sub)}</small>` : ''}</button>`;
   $('#hStats').hidden = !cut.length && !prepared.length;
   $('#hStats').innerHTML = [
     tile(rev ? 'rev hero' : 'rev', rev, rev === 1 ? 'corte a revisar' : 'cortes a revisar', rev ? 'Revisar agora →' : 'nada pendente', rev && 'revisar'),
     tile('apr', apr, apr === 1 ? 'pronto para publicar' : 'prontos para publicar', apr ? 'abre o próximo' : '', apr && 'aprovado'),
-    tile('', pub, pub === 1 ? 'publicado' : 'publicados', pct == null ? '' : `${pct}% de produto (meta ~${goal}%)`, null),
+    tile('', pub, pub === 1 ? 'publicado' : 'publicados', mixSub, null),
     tile('', prepared.length, 'para cortar', prepared.length ? 'baixados, sem cortes' : '', prepared.length && 'cut'),
     tile(old ? 'bad quiet' : 'quiet', fmtBytes(disk), 'em disco', freeable ? `${fmtBytes(freeable)} liberáveis (tudo publicado)` : src ? `${fmtBytes(src)} em vídeos baixados` : '', null),
     ...(old ? [tile('bad', old, 'com áudio antigo', 'renderize de novo pelo ⋯ Vídeo', null)] : []),

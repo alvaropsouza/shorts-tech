@@ -3,6 +3,7 @@ import {$, $$, esc, errBox, nn, fmtN, fmtAge, fmtLen, hhmm, ddmm, stampDate, ytU
 import {D, UI, allThemes, multiTheme, themeName, pickTheme} from './state.js';
 import {renderHome, Q720} from './home.js';
 import {openSource} from './nav.js';
+import {counts} from './desk.js';
 import {kickPoll, openLog, openReport} from './tasks.js';
 
 function cookieInfo(ck) {
@@ -29,7 +30,7 @@ export async function loadDisc(run) {
   }
   renderDisc();
   notifyHot(d);
-  if (UI.view === 'home') renderHome();
+  if (UI.view === 'home') renderHome(); else counts();  // meta de produto vem dos nichos
   schedulePoll();
 }
 function schedulePoll() {
@@ -50,9 +51,11 @@ function discVisible() {
 
 function renderDisc() {
   const d = D.data;
-  $('#dWhen').textContent = d.stamp ? `busca de ${stampDate(d.stamp)} · ${d.items.length} vídeos` : 'nenhuma busca ainda';
   const sel = $('#dRun');
   sel.hidden = d.runs.length < 2;
+  // com o seletor de buscas à vista a data já aparece nele: o texto fica só com a contagem
+  $('#dWhen').textContent = !d.stamp ? 'nenhuma busca ainda'
+    : `${sel.hidden ? `busca de ${stampDate(d.stamp)} · ` : ''}${d.items.length === 1 ? '1 vídeo' : d.items.length + ' vídeos'}${sel.hidden ? '' : ' na busca de'}`;
   sel.innerHTML = d.runs.map(r => `<option value="${esc(r)}"${r === d.stamp ? ' selected' : ''}>${esc(stampDate(r))}</option>`).join('');
   const bl = d.blocked || [];
   $('#dBlocked').hidden = !bl.length; $('#dBlocked').textContent = `Canais bloqueados (${bl.length})`;
@@ -72,7 +75,12 @@ function renderDisc() {
   $$('.chip[data-df]').forEach(b => b.setAttribute('aria-pressed', String(!!D.f[b.dataset.df])));
   const list = discVisible(), grid = $('#dGrid');
   if (!d.items.length) { grid.innerHTML = '<p class="empty-note">Nenhuma busca feita ainda. Clique em <b>Buscar agora</b>: leva uns minutos (procura pelas palavras-chave e canais do nicho escolhido).</p>'; return; }
-  if (!list.length) { grid.innerHTML = '<p class="empty-note">Nenhum vídeo com esses filtros.</p>'; return; }
+  if (!list.length) {
+    const on = $$('.chip[data-df]').filter(b => D.f[b.dataset.df] && b.dataset.df !== 'showHidden').map(b => b.textContent.trim().toLowerCase());
+    if (D.f.theme) on.push('nicho ' + themeName(D.f.theme));
+    grid.innerHTML = `<div class="empty-note">Os filtros ligados (${esc(on.join(', '))}) escondem ${d.items.length === 1 ? 'o vídeo' : `os ${d.items.length} vídeos`} desta busca. <button class="btn ghost sm" id="dClearF">Limpar filtros</button></div>`;
+    return;
+  }
   grid.innerHTML = list.map(v => card(v, d.items.indexOf(v) + 1)).join('');
 }
 
@@ -410,6 +418,10 @@ $('#dGrid').addEventListener('click', async e => {
   loadDisc();
 });
 $$('.chip[data-df]').forEach(b => b.onclick = () => { D.f[b.dataset.df] = !D.f[b.dataset.df]; saveF(); renderDisc(); });
+$('#dGrid').addEventListener('click', e => {
+  if (!e.target.closest('#dClearF')) return;
+  D.f = {hideCut: false, onlyOk: false, product: false, showHidden: false, theme: ''}; saveF(); renderDisc();
+});
 $('#dRun').onchange = e => { D.keepRun = e.target.value !== D.data.runs[0]; loadDisc(e.target.value); };
 $('#dRunBtn').onclick = async () => {
   try { await api('/api/discover/run', {days: +$('#dDays').value, themes: D.sel}); D.keepRun = false; toast('Buscando vídeos em alta: leva uns minutos'); }

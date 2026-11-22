@@ -63,8 +63,9 @@ button.stat.hero:hover:not(:disabled){border-color:var(--btn);filter:brightness(
 .dfilters .legend{margin-left:auto;font-size:12px;color:var(--ink-3)}
 .chip{border:1px solid var(--line-2);background:var(--surface);border-radius:99px;padding:4px 11px;font-size:13px;color:var(--ink-2)}
 .chip:hover{border-color:var(--ink-2)}
-.chip[aria-pressed=true]{background:var(--btn);border-color:var(--btn);color:var(--btn-ink)}
-.chip.theme[aria-pressed=true]::before{content:"✓ "}
+.chip[aria-pressed=true]{background:var(--btn);border-color:var(--btn);color:var(--btn-ink);font-weight:700}
+.chip[aria-pressed=true]::before{content:"✓ "}
+.dgrid>.empty-note{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .dniche{display:inline-flex;align-items:center;gap:8px}
 .dniche .sel{font-weight:600}
 .kwbtn{background:none;border:0;padding:0;font-size:13px;color:var(--ink-2);text-decoration:underline;text-underline-offset:2px;white-space:nowrap}
