@@ -149,6 +149,17 @@ button.stat.hero:hover:not(:disabled){border-color:var(--btn);filter:brightness(
 #themeDlg .chans label{display:flex;gap:5px;align-items:center}
 #themeDlg .check{display:flex;gap:6px;align-items:center;font-size:13px;margin-top:6px}
 #themeDlg .titems{max-height:30vh}
+/* tela larga: Seus vídeos (esquerda) e Em alta (direita) lado a lado; link e resumo em cima, nas duas colunas */
+@media (min-width:1700px){
+  .home{display:grid;grid-template-columns:minmax(400px,1fr) minmax(0,1.8fr);column-gap:28px;align-content:start;padding-left:28px;padding-right:28px}
+  .home>*{max-width:none;margin-left:0;margin-right:0;min-width:0}
+  .addurl,.hstats{grid-column:1/-1}
+  .home .dsep{display:none}
+  .mine{grid-column:1}
+  .mine .mgrid{grid-template-columns:1fr}
+  .disc{grid-column:2}
+  .home:has(#mine[hidden]) .disc{grid-column:1/-1}
+}
 @media (max-width:900px){
   .home{padding:4px 12px 24px}
   .mgrid,.dgrid{grid-template-columns:1fr}
