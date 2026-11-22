@@ -10,7 +10,7 @@
 .filters button:hover{color:var(--ink)}
 .filters button[aria-pressed=true]{background:var(--surface);color:var(--ink);font-weight:700;box-shadow:inset 0 0 0 1px var(--line-2),0 1px 2px rgba(0,0,0,.12)}
 .filters button.warnf b{color:var(--red)}
-.filters button.zero:not([aria-pressed=true]){opacity:.5}
+.filters button.zero:not([aria-pressed=true]),.filters button.zero:not([aria-pressed=true]) b{color:var(--ink-3);font-weight:400}  /* menos peso sem perder contraste (opacidade derrubava abaixo de 4,5:1) */
 .mix{font-size:13px;color:var(--ink-3);white-space:nowrap}
 .mix b{font:700 16px/1 var(--display);font-stretch:75%;color:var(--ink)}
 .mix.off b{color:var(--red)}
