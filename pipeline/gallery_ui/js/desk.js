@@ -145,7 +145,11 @@ export function renderStage() {
       : `Renderizando de novo: ${esc(pr.label || 'começando')}${pr.pct != null ? ` ${pr.pct}%` : '…'}`}<div class="prog"><i style="width:${pr.overall || 2}%"></i></div></div>`;
   } else {
     blank.hidden = true; player.hidden = false;
-    if (player.dataset.key !== c.url) { player.src = c.url; player.dataset.key = c.url; applyVol(false); }
+    if (player.dataset.key !== c.url) {
+      const wasPlaying = !!player.dataset.key && !player.paused && !player.ended;  // revisando em sequência: segue tocando
+      player.src = c.url; player.dataset.key = c.url; applyVol(false);
+      if (wasPlaying) player.play().catch(() => {});
+    }
   }
   $('#rmain').innerHTML = reviewHtml(c);
   const v = visible(), i = v.indexOf(c);
