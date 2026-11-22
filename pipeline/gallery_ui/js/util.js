@@ -154,3 +154,22 @@ export function showMenu(anchor, html, onPick, {x, y} = {}) {
   return el;
 }
 export const menuOpen = () => !!openMenu;
+
+// Troca o HTML de algo que é refeito em poll (Descobrir/Seus vídeos a cada 1,5 s durante preparo).
+// Mesmo HTML: não mexe (dropdown aberto não fecha). Mudou: devolve o foco ao "mesmo" controle,
+// achado pelo card (data-id) e pela posição entre os focáveis dele.
+const FOC = 'button,input,select,textarea,a[href]:not([tabindex="-1"])';
+const PATCHED = new WeakMap();  // el → {html, first}: outro innerHTML no meio troca o 1º nó e invalida
+export function patch(el, html) {
+  const p = PATCHED.get(el);
+  if (p && p.html === html && p.first === el.firstChild) return;
+  const a = document.activeElement, has = a && a !== el && el.contains(a);
+  const card = has && a.closest('[data-id]'), id = card && el.contains(card) ? card.dataset.id : null;
+  const idx = has ? [...(id ? card : el).querySelectorAll(FOC)].indexOf(a) : -1;
+  el.innerHTML = html;
+  PATCHED.set(el, {html, first: el.firstChild});
+  if (!has) return;
+  const scope = id ? [...el.querySelectorAll('[data-id]')].find(x => x.dataset.id === id) : el;
+  const f = scope ? [...scope.querySelectorAll(FOC)] : [];
+  (f[idx] || f[0])?.focus({preventScroll: true});
+}

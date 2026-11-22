@@ -1,5 +1,5 @@
 // Vídeos em alta (discover.py): ranking, filtros, temas de busca, login do YouTube, canais bloqueados.
-import {$, $$, esc, errBox, nn, fmtN, fmtAge, fmtLen, hhmm, ddmm, stampDate, ytUrl, api, toast, fail, copy, confirmBox, askNotify, notify, store, active, running} from './util.js';
+import {$, $$, esc, errBox, nn, fmtN, fmtAge, fmtLen, hhmm, ddmm, stampDate, ytUrl, api, toast, fail, copy, confirmBox, askNotify, notify, store, active, running, patch} from './util.js';
 import {D, UI, allThemes, multiTheme, themeName, pickTheme} from './state.js';
 import {renderHome, Q720} from './home.js';
 import {openSource} from './nav.js';
@@ -86,7 +86,7 @@ function renderDisc() {
     grid.innerHTML = `<div class="empty-note">Os filtros ligados (${esc(on.join(', '))}) escondem ${d.items.length === 1 ? 'o vídeo' : `os ${d.items.length} vídeos`} desta busca. <button class="btn ghost sm" id="dClearF">Limpar filtros</button></div>`;
     return;
   }
-  grid.innerHTML = list.map(v => card(v, d.items.indexOf(v) + 1)).join('');
+  patch(grid, list.map(v => card(v, d.items.indexOf(v) + 1)).join(''));
 }
 
 /* ---------- nicho: um por busca; palavras-chave = buscas no YouTube do tema ---------- */
@@ -145,11 +145,11 @@ function renderThemes() {
   const have = new Set(ts.map(t => normName(t.name)));
   const extra = PRESETS.filter(p => !have.has(normName(p.name)));
   const t = curTheme(), dis = busy ? ' disabled' : '';
-  $('#dThemes').innerHTML = `<select class="sel" id="dNiche" aria-label="Nicho da busca" title="Nicho da busca"${dis}>`
+  patch($('#dThemes'), `<select class="sel" id="dNiche" aria-label="Nicho da busca" title="Nicho da busca"${dis}>`
     + ts.map(x => `<option value="th:${esc(x.id)}"${t && x.id === t.id ? ' selected' : ''}>${esc(x.name)}</option>`).join('')
     + (extra.length ? '<optgroup label="Outros nichos">' + extra.map(p => `<option value="pre:${esc(p.name)}">${esc(p.name)}</option>`).join('') + '</optgroup>' : '')
     + '<option value="new">+ Criar nicho…</option></select>'
-    + (t ? `<button class="kwbtn" id="dKwBtn" aria-expanded="${!!D.kwOpen}" aria-controls="dKw">${t.queries.length} palavras-chave</button>` : '');
+    + (t ? `<button class="kwbtn" id="dKwBtn" aria-expanded="${!!D.kwOpen}" aria-controls="dKw">${t.queries.length} palavras-chave</button>` : ''));
   const kw = $('#dKw');
   kw.hidden = !t || !D.kwOpen;
   // vídeos do ranking que cada busca trouxe (só se a última busca incluiu este nicho)
@@ -180,7 +180,7 @@ function renderThemes() {
   const tf = $('#dTf');
   if (D.f.theme && !inRun.includes(D.f.theme)) D.f.theme = '';
   tf.hidden = inRun.length < 2;
-  tf.innerHTML = '<option value="">Todos os nichos</option>' + inRun.map(id => `<option value="${esc(id)}"${id === D.f.theme ? ' selected' : ''}>${esc(themeName(id))}</option>`).join('');
+  patch(tf, '<option value="">Todos os nichos</option>' + inRun.map(id => `<option value="${esc(id)}"${id === D.f.theme ? ' selected' : ''}>${esc(themeName(id))}</option>`).join(''));
 }
 function pickNiche(id) {
   D.sel = [id]; store.set('shorts-niche', id); renderThemes();

@@ -1,5 +1,5 @@
 // Tela inicial: colar link do YouTube e "Seus vídeos" (fontes já cortadas + preparadas sem cortes).
-import {$, esc, nn, fmtLen, fmtBytes, plural, api, toast, fail, copy, askNotify, store, ytUrl, running, setTitle} from './util.js';
+import {$, esc, nn, fmtLen, fmtBytes, plural, api, toast, fail, copy, askNotify, store, ytUrl, running, setTitle, patch} from './util.js';
 import {S, D, UI, STATE_LABEL, multiTheme, themeName, themeOpts, pickTheme, allThemes, oldAudio, srcOf, productMix} from './state.js';
 import {openSource} from './nav.js';
 import {deleteVideo, freeSource} from './desk.js';
@@ -17,7 +17,7 @@ function renderUrlTheme() {
   let cur = sel.value || store.get('shorts-url-theme', '') || (D.sel || [])[0] || '';
   if (!ids.includes(cur)) cur = ids[0] || '';
   sel.hidden = !multiTheme();
-  sel.innerHTML = themeOpts(cur);
+  patch(sel, themeOpts(cur));
 }
 $('#urlTheme').onchange = e => store.set('shorts-url-theme', e.target.value);
 
@@ -36,7 +36,7 @@ export function renderHome() {
   items.sort((a, b) => MSORT === 'channel' ? key(a).localeCompare(key(b), 'pt-BR')
     : MSORT === 'recent' ? (a.p ? -1 : 0) - (b.p ? -1 : 0) || (a.i ?? -1) - (b.i ?? -1)
     : (a.p ? -1 : pend(a.s)) - (b.p ? -1 : pend(b.s)) || (a.i ?? -1) - (b.i ?? -1));
-  $('#mGrid').innerHTML = items.map(it => it.p ? readyCard(it.p) : cutCard(it.s)).join('');
+  patch($('#mGrid'), items.map(it => it.p ? readyCard(it.p) : cutCard(it.s)).join(''));
   renderStats(cut, prepared);
 }
 
