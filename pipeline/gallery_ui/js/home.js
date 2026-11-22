@@ -1,5 +1,5 @@
 // Tela inicial: colar link do YouTube e "Seus vídeos" (fontes já cortadas + preparadas sem cortes).
-import {$, esc, nn, fmtLen, fmtBytes, plural, api, toast, fail, copy, askNotify, store, ytUrl, running} from './util.js';
+import {$, esc, nn, fmtLen, fmtBytes, plural, api, toast, fail, copy, askNotify, store, ytUrl, running, setTitle} from './util.js';
 import {S, D, UI, STATE_LABEL, multiTheme, themeName, themeOpts, pickTheme, allThemes, oldAudio, srcOf, productMix} from './state.js';
 import {openSource} from './nav.js';
 import {deleteVideo, freeSource} from './desk.js';
@@ -44,6 +44,7 @@ export function renderHome() {
 function renderStats(cut, prepared) {
   const all = cut.flatMap(s => s.clips), by = st => all.filter(c => c.status === st).length;
   const rev = by('revisar'), apr = by('aprovado'), pub = by('publicado');
+  if (UI.view === 'home') setTitle(rev ? `${rev} a revisar` : '');
   const disk = S.data.reduce((n, s) => n + (s.output_bytes || 0) + (s.work_bytes || 0), 0);
   const src = S.data.reduce((n, s) => n + (s.source_bytes || 0), 0);
   const freeable = cut.filter(s => s.clips.every(c => c.status === 'publicado')).reduce((n, s) => n + (s.source_bytes || 0), 0);

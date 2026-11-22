@@ -78,8 +78,13 @@ export function confirmBox({title, body, ok, extra = '', danger = true}) {
 export function askNotify() {
   try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch {}
 }
-const BASE_TITLE = document.title;
-let unseen = 0;
+const APP = document.title;
+let BASE_TITLE = APP, unseen = 0;
+// título da aba conforme a tela ("vídeo · Mesa de corte"); o contador de avisos fica na frente
+export function setTitle(what) {
+  BASE_TITLE = what ? `${what} · ${APP}` : APP;
+  document.title = unseen ? document.title.replace(/^(\(\d+\) \S+ ).*/, `$1${BASE_TITLE}`) : BASE_TITLE;
+}
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { unseen = 0; document.title = BASE_TITLE; } });
 export function notify(title, body, ok) {
   toast(body ? `${title}: ${body}` : title, {error: !ok});

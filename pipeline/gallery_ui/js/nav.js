@@ -1,5 +1,5 @@
 // Navegação: tela inicial (#) ↔ mesa de um vídeo (#v/<id>). O editor de trechos é uma camada por cima da mesa.
-import {$, toast} from './util.js';
+import {$, toast, setTitle} from './util.js';
 import {S, UI, srcOf} from './state.js';
 import {player} from './player.js';
 import {renderClips, counts, select} from './desk.js';
@@ -26,6 +26,7 @@ export function openSource(id, clipId, push = true) {
   if (push && location.hash !== '#v/' + encodeURIComponent(id)) history.pushState(null, '', '#v/' + encodeURIComponent(id));
   setView('desk');
   $('#srcName').textContent = s.title; $('#srcName').title = s.title;
+  setTitle(s.title.length > 40 ? s.title.slice(0, 38).trim() + '…' : s.title);
   counts(); renderClips();
   const c = (clipId != null && s.clips.find(x => x.id === clipId)) || s.clips.find(x => x.status === 'revisar')
     || s.clips.find(x => x.status === 'aprovado') || s.clips[0];
