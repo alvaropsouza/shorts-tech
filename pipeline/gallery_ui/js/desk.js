@@ -79,7 +79,7 @@ export function counts() {
   const nw = mine.filter(c => warnings(c).length).length;
   $('#nWarn').textContent = nw; $('#warnCount').hidden = !nw;
   if (!nw && S.filter === 'aviso') S.filter = '';  // avisos resolvidos: não deixa o filtro preso em zero
-  $$('.filters button').forEach(b => b.setAttribute('aria-pressed', String((S.filter || '') === b.dataset.f)));
+  $$('.filters button').forEach(b => { b.setAttribute('aria-pressed', String((S.filter || '') === b.dataset.f)); b.classList.toggle('zero', b.querySelector('b').textContent === '0'); });
   // mistura do canal todo (todos os vídeos): só aparece quando já há cortes suficientes para dizer algo
   const mx = productMix(S.list), mix = $('#mix');
   mix.hidden = !mx || !mx.judged;
