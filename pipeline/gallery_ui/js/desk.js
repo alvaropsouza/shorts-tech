@@ -164,7 +164,9 @@ export async function setStatus(c, st, msg = null) {
   redraw();
   try {
     await api('/api/status', {source: c.source.id, clip: c.id, status: st});
-    toast(msg || {revisar: 'Voltou para a revisar', aprovado: before === 'publicado' ? 'Voltou para aprovado' : 'Corte aprovado', publicado: 'Marcado como publicado'}[st]);
+    // aprovar/publicar tem desfazer: volta o estado e reabre o corte (o A já pulou para o próximo)
+    const undo = st !== 'revisar' && before !== 'publicado' ? () => { setStatus(c, before, before === 'revisar' ? 'Voltou para a revisar' : 'Voltou para aprovado'); if (S.cur !== c && matches(c)) select(c); } : null;
+    toast(msg || {revisar: 'Voltou para a revisar', aprovado: before === 'publicado' ? 'Voltou para aprovado' : 'Corte aprovado', publicado: 'Marcado como publicado'}[st], {undo});
     if (S.filter && S.cur === c && !matches(c)) { renderClips(); select(visible()[0] || null); }
   } catch (e) { c.status = before; redraw(); fail('Não deu para salvar o estado', e); }
 }
