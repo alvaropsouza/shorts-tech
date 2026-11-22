@@ -270,3 +270,17 @@ body:not([data-view=desk]) .desk{display:none}
   .panel{border-left:0;border-top:1px solid var(--line)}
   .pbody{overflow:visible}
 }
+
+/* capa com IA (ChatGPT): texto/cena/estilo → prompt; imagem volta colada ou arrastada */
+.cvbox{display:flex;flex-direction:column;gap:6px;padding-bottom:12px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.cvhead{display:flex;align-items:baseline;gap:8px;margin:2px 0 4px}
+.cvhead small{color:var(--ink-3);font-size:12px}
+.cvstyle{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px}
+.cvstyle button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;text-align:left;background:none;border:1px solid var(--line-2);border-radius:var(--r);padding:6px 10px;font-weight:600;color:var(--ink)}
+.cvstyle button small{font-weight:400;font-size:11px;color:var(--ink-3)}
+.cvstyle button[aria-pressed=true]{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.cvsteps{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--ink-2)}
+.cvsteps li::marker{color:var(--ink-3)}
+.cvdrop{display:block;border:2px dashed var(--line-2);border-radius:var(--r);padding:14px;text-align:center;font-size:13px;color:var(--ink-2);cursor:pointer}
+.cvdrop:hover,.cvdrop:focus,.cvdrop.over{border-color:var(--ink);color:var(--ink)}
+.capa a.pic{display:block;border-radius:4px;background:#000;aspect-ratio:9/16;overflow:hidden}

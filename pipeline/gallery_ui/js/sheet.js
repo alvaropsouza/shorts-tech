@@ -51,7 +51,68 @@ function renderBody(force = false) {
 }
 
 /* ---------- Publicar ---------- */
+// capa feita no ChatGPT: a galeria monta o prompt (texto + cena + estilo das referências) e recebe a imagem de volta
+const COVER_STYLES = {
+  manchete: {label: 'Manchete', hint: 'texto no topo, pessoa embaixo',
+    person: 'Recorte a pessoa e coloque-a na metade de baixo, centralizada, do peito para cima, olhando para a câmera ou com expressão forte (surpresa, mão no queixo). Luz de contorno brilhante atrás dela para destacar do fundo.',
+    text: 'no terço de cima da imagem, em 2 ou 3 linhas centralizadas, letras muito grossas e condensadas (estilo Anton/Impact), caixa alta; as palavras principais em amarelo e as outras em branco, contorno preto grosso e sombra forte.'},
+  faixas: {label: 'Faixas', hint: 'pessoa em cima, cena embaixo',
+    person: 'Use a pessoa no terço de cima, como no enquadramento da foto (peito para cima, cenário de podcast desfocado atrás). A cena ilustrada ocupa toda a metade de baixo.',
+    text: 'no meio da imagem, entre a pessoa e a cena, em 2 faixas retangulares levemente inclinadas, uma rosa-magenta e outra azul-ciano, com letras pretas muito grossas em caixa alta.'},
+};
+const coverOf = c => {
+  const cv = c.cover || {};
+  const fbText = c.title.replace(/[#|].*$/, '').split(/\s+/).slice(0, 6).join(' ');
+  return {text: cv.text || fbText.toUpperCase(), scene: cv.scene || '', style: COVER_STYLES[cv.style] ? cv.style : 'manchete', auto: !cv.text};
+};
+export function coverPrompt(c) {
+  const cv = coverOf(c), st = COVER_STYLES[cv.style];
+  const scene = cv.scene || `uma cena que mostre de forma visual e dramática o assunto deste vídeo: "${c.title}". ${(c.description || '').split(/[.!?\n]/)[0]}`;
+  return `Crie uma capa vertical 9:16 (1080×1920 px) para um YouTube Short, no estilo das capas de podcasts brasileiros que viralizam.
+
+PESSOA: use a foto anexada. Mantenha o rosto, o cabelo, os óculos e a roupa exatamente iguais (não mude a identidade nem a idade). ${st.person}
+
+CENA DE FUNDO: ${scene}. Ilustração digital hiper-realista e cinematográfica, cores muito saturadas, contraste alto, iluminação dramática, muitos detalhes.
+
+TEXTO: escreva exatamente "${cv.text}" (português do Brasil, sem erros de ortografia, sem trocar nem acrescentar palavras), ${st.text}
+
+REGRAS: nenhum outro texto, logo ou marca d'água; deixe livres os 15% de baixo e a faixa estreita da direita (botões do app); o assunto tem que ser entendido em 1 segundo numa tela de celular pequena.`;
+}
+function coverBox(c) {
+  const cv = coverOf(c), mine = c.covers || [], face = (c.thumbs || [])[0];
+  const base = esc(c.file.replace(/\.mp4$/i, ''));
+  return `<div class="cvbox">
+    <div class="cvhead"><b>Capa com IA</b><small>feita no ChatGPT</small></div>
+    <label class="f" for="cvText">Texto da capa <small class="savenote" data-n="cover-text">${cv.auto ? 'sugerido pelo título: encurte' : '2–5 palavras'}</small></label>
+    <input class="field" id="cvText" data-e="cover-text" value="${esc(cv.text)}" maxlength="80">
+    <label class="f" for="cvScene">Cena de fundo <small class="savenote" data-n="cover-scene">${cv.scene ? '' : 'vazio = o ChatGPT imagina pelo título'}</small></label>
+    <textarea class="field" id="cvScene" data-e="cover-scene" rows="3" placeholder="ex.: a Terra vista do espaço com um asteroide em chamas vindo em direção a ela, raios e cidades em guerra embaixo">${esc(cv.scene)}</textarea>
+    <div class="cvstyle" role="group" aria-label="Estilo da capa">${Object.entries(COVER_STYLES).map(([k, v]) => `<button data-a="cvstyle" data-k="${k}" aria-pressed="${k === cv.style}" title="${esc(v.hint)}">${v.label}<small>${esc(v.hint)}</small></button>`).join('')}</div>
+    <ol class="cvsteps">
+      <li><button class="btn" data-a="cvprompt">Copiar prompt</button>${face ? ` <a class="btn ghost" href="${face.url}" download="${base}_rosto.jpg" data-a="cvface">Baixar foto do rosto</a>` : ''}</li>
+      <li>No <a href="https://chatgpt.com/" target="_blank" rel="noopener">ChatGPT ↗</a>, anexe a foto e cole o prompt.</li>
+      <li>Copie a imagem pronta e cole aqui:</li>
+    </ol>
+    <label class="cvdrop" id="cvDrop" tabindex="0">Colar (Ctrl+V), arrastar ou <u>escolher arquivo</u><input type="file" id="cvFile" accept="image/png,image/jpeg,image/webp" hidden></label>
+    ${mine.length ? `<div class="capas">${mine.map((m, i) => `<div class="capa">
+        <a class="pic" href="${m.url}" target="_blank" rel="noopener" aria-label="Ver capa ${i + 1}"><img src="${m.url}" alt="" loading="lazy"></a>
+        <span class="row"><a class="linkbtn" href="${m.url}" download="${base}_capa_ia${i + 1}.${m.file.split('.').pop()}" data-a="capadl">Baixar</a><button class="linkbtn" data-a="cvdel" data-f="${esc(m.file)}">apagar</button></span>
+      </div>`).join('')}</div>
+      <p class="hint">No computador: YouTube Studio → Conteúdo → Shorts → lápis → Capa → Enviar arquivo.</p>` : ''}
+  </div>`;
+}
+async function coverSend(c, file) {
+  if (!file || !/^image\/(png|jpe?g|webp)$/.test(file.type)) return toast('Use uma imagem PNG, JPG ou WEBP', {error: true});
+  const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(file); });
+  try {
+    const r = await api('/api/cover/upload', {source: c.source.id, clip: c.id, data});
+    c.covers = r.covers; done(c, 'capa'); renderBody(true); toast('Capa salva');
+  } catch (e) { fail('Não deu para salvar a capa', e); }
+}
 function capas(c) {
+  return coverBox(c) + '<div class="cvhead"><b>Quadros do vídeo</b><small>foto do rosto para o ChatGPT</small></div>' + frames(c);
+}
+function frames(c) {
   const th = c.thumbs || [];
   if (!th.length) return c.source.thumbs_busy
     ? '<div class="vstate">Escolhendo os melhores quadros… (uns 30 s por corte)<div class="prog indet"><i></i></div></div>'
@@ -61,7 +122,7 @@ function capas(c) {
       <span class="ts">${fmtTs(t.t)}<small>${esc(t.why || 'no corte')}</small></span>
       <span class="row"><button class="linkbtn" data-a="capats" data-i="${i}" title="Copiar o tempo">Copiar</button><a class="linkbtn" href="${t.url}" download="${esc(c.file.replace(/\.mp4$/i, ''))}_capa${i + 1}.jpg" data-a="capadl">Baixar</a></span>
     </div>`).join('')}</div>
-    <p class="hint">O YouTube não aceita imagem própria em Shorts: no app, em <b>Capa</b>, arraste até esse tempo. O jpg serve para Reels/TikTok.</p>
+    <p class="hint">Sem capa própria: no app, em <b>Capa</b>, arraste até esse tempo.</p>
     ${c.source.thumbs_busy ? '<p class="hint">Gerando capas…</p>' : '<button class="linkbtn" data-a="redothumbs">Refazer capas deste corte</button>'}`;
 }
 
@@ -120,6 +181,14 @@ function saveNote(f, text, cls = '') {
 }
 async function saveField(c, el) {
   const f = el.dataset.e, val = fieldVal(el);
+  if (f.startsWith('cover-')) {  // texto/cena da capa → clips.json (cover)
+    const k = f.slice(6), cur = (c.cover || {})[k] || '';
+    if (val.trim() === cur) return;
+    saveNote(f, 'salvando…');
+    try { const r = await api('/api/cover/meta', {source: c.source.id, clip: c.id, [k]: val}); c.cover = r.cover; saveNote(f, 'salvo', 'ok'); }
+    catch (e) { saveNote(f, 'não salvou: ' + e.message, 'bad'); }
+    return;
+  }
   const before = f === 'hashtags' ? c.hashtags.join(' ') : c[f];
   if ((f === 'hashtags' ? val.join(' ') : val) === before && !el.dataset.unsaved) return;
   if (f === 'title' && !val.trim()) { saveNote(f, 'O título não pode ficar vazio', 'bad'); return; }
@@ -206,6 +275,15 @@ document.querySelector('.panel').addEventListener('click', e => {
   else if (a === 'capaseek') { player.currentTime = c.thumbs[+b.dataset.i].t; player.pause(); done(c, 'capa'); }
   else if (a === 'capats') { copy(fmtTs(c.thumbs[+b.dataset.i].t), 'Tempo da capa copiado'); done(c, 'capa'); }
   else if (a === 'capadl') done(c, 'capa');
+  else if (a === 'cvprompt') {
+    const el = $('#cvText'); if (el && el.value.trim() !== coverOf(c).text) c.cover = {...(c.cover || {}), text: el.value.trim()};
+    const sc = $('#cvScene'); if (sc) c.cover = {...(c.cover || {}), scene: sc.value.trim()};
+    copy(coverPrompt(c), 'Prompt copiado: cole no ChatGPT junto com a foto do rosto');
+  }
+  else if (a === 'cvstyle') api('/api/cover/meta', {source: c.source.id, clip: c.id, style: b.dataset.k})
+    .then(r => { c.cover = r.cover; renderBody(true); }).catch(e => fail('Não deu', e));
+  else if (a === 'cvdel') api('/api/cover/delete', {source: c.source.id, clip: c.id, file: b.dataset.f})
+    .then(r => { c.covers = r.covers; renderBody(true); toast('Capa apagada'); }).catch(e => fail('Não deu para apagar', e));
   else if (a === 'genthumbs' || a === 'redothumbs') {
     api('/api/thumbs', {source: c.source.id, clip: a === 'redothumbs' ? c.id : null})
       .then(() => { c.source.thumbs_busy = true; if (a === 'redothumbs') c.thumbs = []; renderBody(); toast('Gerando capas'); watchThumbs(); })
@@ -249,3 +327,17 @@ export function watchThumbs() {
     else if (touched) toast('Capas prontas');
   }, 2500);
 }
+
+// capa do ChatGPT: colar (Ctrl+V), arrastar ou escolher arquivo
+$('#pbody').addEventListener('change', e => { if (e.target.id === 'cvFile' && S.cur) coverSend(S.cur, e.target.files[0]); });
+$('#pbody').addEventListener('dragover', e => { const d = e.target.closest('#cvDrop'); if (d) { e.preventDefault(); d.classList.add('over'); } });
+$('#pbody').addEventListener('dragleave', e => { const d = e.target.closest('#cvDrop'); if (d) d.classList.remove('over'); });
+$('#pbody').addEventListener('drop', e => {
+  const d = e.target.closest('#cvDrop'); if (!d || !S.cur) return;
+  e.preventDefault(); d.classList.remove('over'); coverSend(S.cur, e.dataTransfer.files[0]);
+});
+document.addEventListener('paste', e => {
+  if (!S.cur || !$('#cvDrop') || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  const f = [...(e.clipboardData || {}).files || []].find(x => x.type.startsWith('image/'));
+  if (f) { e.preventDefault(); coverSend(S.cur, f); }
+});

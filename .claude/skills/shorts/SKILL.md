@@ -169,13 +169,22 @@ a conta com corte fraco.
       "score": 88,
       "why": "Gancho: ... | Payoff: ... | Heatmap pico em 13:40",
       "description": "1–2 frases que vendem o corte + crédito: Trecho de \"<título>\" — <canal>. Vídeo completo: <url>",
-      "hashtags": ["#shorts", "#tema", "#nicho"]
+      "hashtags": ["#shorts", "#tema", "#nicho"],
+      "cover": {"text": "O QUE ESTÁ ACONTECENDO?", "style": "manchete",
+                "scene": "a Terra vista do espaço com um asteroide em chamas vindo em direção a ela, raios e cidades em guerra embaixo"}
     }
   ]
 }
 ```
 Idioma de título/descrição/hook = idioma do vídeo (PT-BR por padrão).
 
+- `cover`: capa que o usuário gera no ChatGPT (a galeria monta o prompt com estes campos e a
+  foto do rosto). `text` = 2–5 palavras em CAIXA ALTA, diferentes do título, que criam
+  curiosidade (pergunta, revelação, número, "ELE ESCOLHEU PERDOAR"); nada de mentira sobre o
+  corte. `scene` = cena de fundo concreta e dramática em português (objetos, lugar, ação, luz),
+  que mostre o assunto em 1 segundo — sem descrever a pessoa (ela vem da foto) e sem texto.
+  `style` = `"manchete"` (texto no topo, pessoa embaixo: assunto grande/notícia/medo) ou
+  `"faixas"` (pessoa em cima, cena embaixo, texto em faixas coloridas: história/emoção/fé).
 - `kind`: `"conteudo"` ou `"produto"` (ver "Canal" no topo).
 - `products`: 0–3 itens para marcar no YouTube Shopping. `name` = produto genérico (não
   invente marca/modelo que não foi dito; se o convidado citou marca, pode usar), `search` =
@@ -212,7 +221,8 @@ parado > 4,5 s ganha aproxima/afasta lento sozinho — `results.json` → `stati
 `--caption-y 1340`, `--no-captions`. Rode em background se forem muitos cortes.
 No fim o render escolhe 3 quadros de capa por corte (`pipeline/thumbs.py`: rosto nítido,
 frontal, olhos abertos) → `output/<id>/capas/` + `thumbs.json`; `--no-thumbs` desliga.
-Shorts não aceitam thumbnail própria: o usuário escolhe esse tempo no app (galeria mostra).
+Esses quadros servem de foto do rosto para a capa do ChatGPT (`cover`); a imagem pronta volta
+pela galeria (`output/<id>/capas_ia/`) e sobe no YouTube Studio pelo computador.
 
 ### 7. Controle de qualidade (obrigatório)
 Para cada Short gerado, faça contact sheet do arquivo final em 4–6 pontos

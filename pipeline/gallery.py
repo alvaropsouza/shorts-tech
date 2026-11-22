@@ -161,6 +161,7 @@ def collect() -> list[dict]:
         status = load_status(out_dir)
         kinds = _load(out_dir / "kind.json", {})  # override manual feito na galeria
         thumbs = _load(out_dir / "thumbs.json", {})
+        covers = _covers(vid, out_dir)
         items = []
         for cid, r in sorted(results.items(), key=lambda kv: int(kv[0])):
             f = out_dir / Path(r.get("file", "")).name
@@ -185,6 +186,7 @@ def collect() -> list[dict]:
                 "why": c.get("why", ""), "products": c.get("products", []),
                 "music": c.get("music"), "status": status.get(cid, "revisar"), "qa": qa, "old_audio": old_audio,
                 "thumbs": _thumbs(vid, out_dir, thumbs.get(cid, [])),
+                "cover": c.get("cover") or {}, "covers": covers.get(int(cid), []),
                 "stats": {k: _num(r.get(k)) for k in ("jump_cuts", "removed_silence_s", "static_max_s", "push_ins")},
             })
         channel = info.get("channel") or info.get("uploader") or ""
@@ -1224,6 +1226,76 @@ def set_meta(source, clip, title=None, description=None, hashtags=None) -> dict:
             "hashtags": c.get("hashtags", [])}
 
 
+# ---------- capa feita fora (ChatGPT): prompt montado na galeria, imagem volta para output/<id>/capas_ia ----------
+
+COVER_RE = re.compile(r"^(\d{2,3})_ia(\d+)\.(png|jpg|webp)$")
+COVER_STYLES = ("manchete", "faixas")
+
+
+def _covers(vid: str, out_dir: Path) -> dict[int, list[dict]]:
+    d = out_dir / "capas_ia"
+    res: dict[int, list[dict]] = {}
+    if not d.is_dir():
+        return res
+    for f in sorted(d.iterdir(), key=lambda f: f.stat().st_mtime):
+        m = COVER_RE.match(f.name)
+        if m:
+            res.setdefault(int(m[1]), []).append(
+                {"file": f.name, "url": f"/video/{quote(vid)}/capas_ia/{quote(f.name)}?v={int(f.stat().st_mtime)}"})
+    return res
+
+
+def set_cover_meta(source, clip, text=None, scene=None, style=None) -> dict:
+    """Texto, cena e estilo da capa (clips.json → cover), editáveis antes de copiar o prompt."""
+    with CLIPS_LOCK:
+        p = _clips_file(source)
+        data = _load(p, None)
+        if not isinstance(data, dict):
+            raise ApiError("clips.json ilegível")
+        c = _clip_entry(data, clip)
+        cov = dict(c.get("cover") or {})
+        if text is not None:
+            cov["text"] = " ".join(str(text).split())[:80]
+        if scene is not None:
+            cov["scene"] = str(scene).strip()[:800]
+        if style is not None:
+            if style not in COVER_STYLES:
+                raise ApiError(f"estilo inválido: {style}")
+            cov["style"] = style
+        c["cover"] = cov
+        _save_clips(p, data)
+    return {"ok": True, "cover": cov}
+
+
+def cover_upload(source, clip, data) -> dict:
+    """Imagem gerada no ChatGPT (data URL) → output/<id>/capas_ia/<NN>_iaK.<ext>."""
+    import base64
+    out_dir = _source_dir(source)
+    cid = int(clip)
+    m = re.match(r"^data:image/(png|jpe?g|webp);base64,(.+)$", str(data or ""), re.S)
+    if not m:
+        raise ApiError("mande uma imagem PNG, JPG ou WEBP")
+    raw = base64.b64decode(m[2])
+    if len(raw) > 25 * 1024 * 1024:
+        raise ApiError("imagem grande demais (máx. 25 MB)")
+    ext = {"jpeg": "jpg", "jpg": "jpg"}.get(m[1], m[1])
+    d = out_dir / "capas_ia"
+    d.mkdir(exist_ok=True)
+    n = 1 + max([int(x[2]) for f in d.iterdir() if (x := COVER_RE.match(f.name)) and int(x[1]) == cid] or [0])
+    f = d / f"{cid:02d}_ia{n}.{ext}"
+    f.write_bytes(raw)
+    return {"ok": True, "covers": _covers(out_dir.name, out_dir).get(cid, [])}
+
+
+def cover_delete(source, clip, file) -> dict:
+    out_dir = _source_dir(source)
+    name = Path(str(file)).name
+    if not COVER_RE.match(name):
+        raise ApiError("arquivo de capa inválido")
+    (out_dir / "capas_ia" / name).unlink(missing_ok=True)
+    return {"ok": True, "covers": _covers(out_dir.name, out_dir).get(int(clip), [])}
+
+
 def trim_info(source, clip) -> dict:
     vid = str(source)
     c = _clip_entry(_load(_clips_file(vid), {}), clip)
@@ -1931,6 +2003,9 @@ def version() -> dict:
 
 POST_ROUTES = {
     "/api/meta": lambda d: set_meta(d["source"], d["clip"], d.get("title"), d.get("description"), d.get("hashtags")),
+    "/api/cover/meta": lambda d: set_cover_meta(d["source"], d["clip"], d.get("text"), d.get("scene"), d.get("style")),
+    "/api/cover/upload": lambda d: cover_upload(d["source"], d["clip"], d["data"]),
+    "/api/cover/delete": lambda d: cover_delete(d["source"], d["clip"], d["file"]),
     "/api/trim": lambda d: trim_save(d["source"], d["clip"], d["segments"], d.get("fixes"), d.get("fix_all")),
     "/api/rerender": lambda d: rerender(d["source"], d["clip"]),
     "/api/rerender-all": lambda d: rerender_all(d["source"], d.get("include_published", False)),
