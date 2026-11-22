@@ -2,7 +2,7 @@
 import {$, $$, esc, nn, fmtTs, fmtDur, fmtBytes, api, toast, fail, copy, store, active} from './util.js';
 import {S, TITLE_MAX, STATE_LABEL, warnings, musicName, isDone, setDone, goalOf} from './state.js';
 import {player} from './player.js';
-import {paintRow, counts, setStatus, rerenderOne} from './desk.js';
+import {paintRow, counts, setStatus, rerenderOne, publishNext} from './desk.js';
 import {openEditor} from './editor.js';
 import {openLog} from './tasks.js';
 
@@ -211,7 +211,7 @@ document.querySelector('.panel').addEventListener('click', e => {
       .then(() => { c.source.thumbs_busy = true; if (a === 'redothumbs') c.thumbs = []; renderBody(); toast('Gerando capas'); watchThumbs(); })
       .catch(e => fail('Não deu para gerar as capas', e));
   }
-  else if (a === 'pub') setStatus(c, 'publicado');
+  else if (a === 'pub') publishNext(c);
   else if (a === 'unpub') setStatus(c, 'aprovado');
   else if (a === 'kind') setKind(c, b.dataset.k);
   else if (a === 'trim') openEditor(c);

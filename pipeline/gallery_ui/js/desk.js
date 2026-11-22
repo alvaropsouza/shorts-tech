@@ -156,7 +156,7 @@ export function renderStage() {
 $('#trimBtn').onclick = () => S.cur && openEditor(S.cur);
 $('#rmain').addEventListener('click', e => {
   const b = e.target.closest('[data-do]'), c = S.cur; if (!b || !c) return;
-  ({approve: () => toggleApprove(c, true), publish: () => setStatus(c, 'publicado'),
+  ({approve: () => toggleApprove(c, true), publish: () => publishNext(c),
     back: () => setStatus(c, 'revisar'), unpublish: () => setStatus(c, 'aprovado')})[b.dataset.do]();
 });
 
@@ -184,7 +184,14 @@ export function toggleApprove(c, advance = false) {
   if (row && !reduced.matches) { row.classList.remove('okflash'); void row.offsetWidth; row.classList.add('okflash'); row.addEventListener('animationend', () => row.classList.remove('okflash'), {once: true}); }
   if (next) select(next);
 }
-export const togglePublish = c => setStatus(c, c.status === 'publicado' ? 'aprovado' : 'publicado');
+// publicar segue para o próximo pronto (como aprovar segue para o próximo a revisar); Desfazer volta
+export function publishNext(c) {
+  const v = visible(), i = v.indexOf(c);
+  const next = [...v.slice(i + 1), ...v.slice(0, Math.max(i, 0))].find(x => x !== c && x.status === 'aprovado') || null;
+  setStatus(c, 'publicado', next ? null : 'Marcado como publicado. Nenhum outro corte pronto neste vídeo');
+  if (next) select(next);
+}
+export const togglePublish = c => c.status === 'publicado' ? setStatus(c, 'aprovado') : publishNext(c);
 
 /* ---------- renderizar / apagar ---------- */
 export function releaseVideos(pred) {  // Windows não sobrescreve nem move arquivo aberto: solta player e miniaturas
