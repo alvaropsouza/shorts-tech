@@ -12,20 +12,21 @@ const JW = {seen: new Map(), ui: null, boot: null, timer: null, dismissed: null,
 /* ---------- acompanhamento ---------- */
 function jobDone(j) {
   const ok = j.status === 'ok', t = j.title || '';
+  const log = {label: 'Ver log', run: () => openLog(j.key, t)};  // falhou: o motivo está no log
   if (j.kind === 'render') {
     // já na tela esse corte: sem botão; senão "Ver corte" leva até ele (pode estar em outro vídeo)
     const here = UI.view === 'desk' && S.cur && S.cur.source.id === j.vid && S.cur.id === j.clip;
     notify(ok ? `Corte ${nn(j.clip)} renderizado` : `A renderização do corte ${nn(j.clip)} falhou`, '', ok,
-      here ? null : {label: 'Ver corte', run: () => openSource(j.vid, j.clip)});
+      !ok ? log : here ? null : {label: 'Ver corte', run: () => openSource(j.vid, j.clip)});
     return load(here ? `${j.vid}/${j.clip}` : null);
   }
   if (j.kind === 'shorts') {
     const p = load().then(() => loadDisc());
     notify(ok ? 'Cortes prontos' : 'A geração de cortes falhou', t.replace(/^Gerando cortes: /, ''), ok,
-      ok && j.vid ? {label: 'Abrir vídeo', run: () => p.then(() => openSource(j.vid))} : null);
+      !ok ? log : j.vid ? {label: 'Abrir vídeo', run: () => p.then(() => openSource(j.vid))} : null);
     return p;
   }
-  if (j.kind === 'prepare') { notify(ok ? 'Vídeo preparado' : 'O preparo falhou', t, ok); return loadDisc(); }
+  if (j.kind === 'prepare') { notify(ok ? 'Vídeo preparado' : 'O preparo falhou', t, ok, ok ? null : log); return loadDisc(); }
 }
 
 export async function pollVersion() {
