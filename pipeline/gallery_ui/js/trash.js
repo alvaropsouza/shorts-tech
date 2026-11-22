@@ -4,7 +4,8 @@ import {D} from './state.js';
 import {load, trashCount} from './desk.js';
 import {loadDisc} from './discover.js';
 
-export async function openTrash() {
+// focus: índice do Restaurar que ganha o foco ao re-renderizar, ou 'empty' (botão Esvaziar)
+export async function openTrash(focus = null) {
   const d = $('#trashDlg');
   if (!d.open) d.showModal();
   const body = $('#trashBody'), act = $('#trashActions');
@@ -15,7 +16,9 @@ export async function openTrash() {
   if (!t.items.length) {
     $('#trashSum').textContent = '';
     body.innerHTML = '<p class="empty-note">A lixeira está vazia. Cortes e vídeos apagados ficam aqui até você esvaziar.</p>';
-    act.innerHTML = close; return;
+    act.innerHTML = close;
+    if (focus !== null) act.querySelector('[data-t=close]').focus();
+    return;
   }
   const when = ms => new Date(ms).toLocaleString('pt-BR', {dateStyle: 'short', timeStyle: 'short'});
   body.innerHTML = `<ul class="titems">${t.items.map(i => `<li><div class="info">
@@ -26,26 +29,32 @@ export async function openTrash() {
   if (D.data) loadDisc();
   act.innerHTML = `${close}<button class="btn danger" data-t="empty" data-files="${t.files}" data-bytes="${t.bytes}">Esvaziar e liberar ${fmtBytes(t.bytes)}</button>`;
   $("#trashSum").textContent = `${t.items.length} ${t.items.length === 1 ? "item" : "itens"} · ${fmtBytes(t.bytes)}`;
+  if (focus === 'empty') act.querySelector('[data-t=empty]').focus();
+  else if (focus !== null) {
+    const rs = body.querySelectorAll('[data-t=restore]');
+    rs[Math.min(focus, rs.length - 1)].focus();
+  }
 }
-$('#trashBtn').onclick = openTrash;
+$('#trashBtn').onclick = () => openTrash();
 $('#trashDlg').addEventListener('click', async e => {
   const b = e.target.closest('[data-t]'); if (!b) return;
   const t = b.dataset.t;
   if (t === 'close') $('#trashDlg').close();
   else if (t === 'restore') {
     b.disabled = true;
+    const idx = [...$('#trashBody').querySelectorAll('[data-t=restore]')].indexOf(b);
     try { await api('/api/restore', {item: b.dataset.id}); await load(b.dataset.k || null); toast(b.dataset.kind === 'clip' ? 'Corte restaurado' : 'Vídeo restaurado'); }
     catch (err) { fail('Não deu para restaurar', err); }
-    openTrash();
+    openTrash(idx);
   } else if (t === 'empty') {
     const files = +b.dataset.files, bytes = +b.dataset.bytes;
     $('#trashActions').innerHTML = `<p style="margin:0 auto 0 0;font-size:14px">Apagar de vez ${files} ${files === 1 ? 'arquivo' : 'arquivos'} (${fmtBytes(bytes)})? Não dá para desfazer.</p>
       <button class="btn ghost" data-t="cancelEmpty">Cancelar</button><button class="btn danger" data-t="confirmEmpty">Esvaziar lixeira</button>`;
     $('#trashActions [data-t=cancelEmpty]').focus();
-  } else if (t === 'cancelEmpty') openTrash();
+  } else if (t === 'cancelEmpty') openTrash('empty');
   else if (t === 'confirmEmpty') {
     try { const r = await api('/api/trash/empty', {}); toast(`Lixeira esvaziada, ${fmtBytes(r.freed)} liberados`); }
     catch (err) { fail('Não deu para esvaziar a lixeira', err); }
-    openTrash();
+    openTrash(0);
   }
 });
