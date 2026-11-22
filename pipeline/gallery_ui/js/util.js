@@ -102,13 +102,14 @@ export function setTitle(what) {
   document.title = unseen ? document.title.replace(/^(\(\d+\) \S+ ).*/, `$1${BASE_TITLE}`) : BASE_TITLE;
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { unseen = 0; document.title = BASE_TITLE; } });
-export function notify(title, body, ok) {
-  toast(body ? `${title}: ${body}` : title, {error: !ok});
+// act: {label, run} vira botão no aviso e clique na notificação do navegador
+export function notify(title, body, ok, act) {
+  toast(body ? `${title}: ${body}` : title, {error: !ok, act});
   if (!document.hidden) return;
   unseen++; document.title = `(${unseen}) ${ok ? '✓' : '!'} ${BASE_TITLE}`;
   try { if ('Notification' in window && Notification.permission === 'granted') {
     const n = new Notification(title, {body: body || '', tag: 'mesa-' + title});
-    n.onclick = () => { window.focus(); n.close(); };
+    n.onclick = () => { window.focus(); n.close(); act?.run(); };
   } } catch {}
 }
 
