@@ -36,6 +36,12 @@ document.addEventListener('keydown', e => {
   if (k === 'm' || k === 'M') { e.preventDefault(); toggleMute(); return; }
   if (k === '-' || k === '+' || k === '=') { e.preventDefault(); nudgeVol(k === '-' ? -0.1 : 0.1); return; }
   if (!c) return;
+  // ← → pulam 5 s (o player nativo já faz isso quando tem foco)
+  if ((k === 'ArrowLeft' || k === 'ArrowRight') && tag !== 'VIDEO') {
+    e.preventDefault();
+    const p = $('#player'); if (!p.duration) return;
+    p.currentTime = Math.max(0, Math.min(p.duration - 0.05, p.currentTime + (k === 'ArrowLeft' ? -5 : 5))); return;
+  }
   if (k === ' ') {
     if (tag === 'VIDEO' || (tag === 'BUTTON' && !e.target.classList.contains('crow')) || tag === 'SUMMARY' || tag === 'A') return;
     e.preventDefault(); togglePlay(); return;
