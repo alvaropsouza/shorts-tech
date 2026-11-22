@@ -43,7 +43,7 @@ export async function openEditor(c) {
   renderAll();
   if (d.source_url) { const a = segA(T.segs[0]); if (vid.readyState) vid.currentTime = a; else vid.addEventListener('loadedmetadata', () => { vid.currentTime = a; }, {once: true}); }
   scrollToWord(T.segs[0].si);
-  $('#eSave').focus();
+  $('#ePlayAll').focus();  // Salvar começa desativado: foco no 1º controle do editor, não na mesa por baixo
 }
 
 const dirty = () => Object.keys(T.fix).length > 0 || T.segs.map(g => g.id).join(',') !== T.order0
