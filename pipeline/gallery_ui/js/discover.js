@@ -408,7 +408,11 @@ $('#dGrid').addEventListener('click', async e => {
     } else if (a === 'cancel') { if (v.job) await api('/api/jobs/cancel', {key: v.job.key}); }
     else if (a === 'report') return openReport(id, v.title);
     else if (a === 'cmd') return copy('/shorts ' + ytUrl(id), 'Comando copiado: cole no Claude Code');
-    else if (a === 'hide') { await api('/api/discover/hide', {id, hidden: !v.hidden}); toast(v.hidden ? 'Vídeo restaurado' : 'Vídeo descartado'); }
+    else if (a === 'hide') {
+      const was = !!v.hidden;
+      await api('/api/discover/hide', {id, hidden: !was});
+      toast(was ? 'Vídeo restaurado' : 'Vídeo descartado', was ? {} : {undo: () => api('/api/discover/hide', {id, hidden: false}).then(() => { toast('Vídeo restaurado'); loadDisc(); }).catch(err => fail('Não deu para restaurar', err))});
+    }
     else if (a === 'perm') { await api('/api/permission', {channel: v.channel, permission: b.dataset.p, url: v.channel_url}); toast(`Permissão de ${v.channel}: ${b.dataset.p === 'nao' ? 'não' : b.dataset.p}`); }
     else if (a === 'log') return openLog(v.job ? v.job.key : 'prepare:' + id, v.title);
     else if (a === 'ckhelp') return $('#ckDlg').showModal();
