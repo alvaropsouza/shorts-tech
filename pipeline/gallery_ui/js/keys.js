@@ -10,6 +10,13 @@ import {goHome} from './nav.js';
 import {toggleSafe} from './side.js';
 
 document.addEventListener('keydown', e => {
+  // Ctrl+Z fora de campo de texto = "Desfazer" do aviso na tela (aprovar, publicar, apagar)
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)
+      && !editorOpen() && !document.querySelector('dialog[open]')) {
+    const u = $('#toastUndo');
+    if (!u.hidden && $('#toast').classList.contains('on')) { e.preventDefault(); u.click(); }
+    return;
+  }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (document.querySelector('dialog[open]') || menuOpen()) return;
   if (editorOpen()) return editorKey(e);

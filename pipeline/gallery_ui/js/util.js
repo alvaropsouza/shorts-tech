@@ -47,7 +47,7 @@ export function toast(msg, {undo, error} = {}) {
   const t = $('#toast'), u = $('#toastUndo');
   $('#toastMsg').textContent = msg;
   t.classList.toggle('err', !!error);
-  u.hidden = !undo;
+  u.hidden = !undo; u.title = undo ? 'Desfazer (Ctrl+Z)' : '';
   u.onclick = undo ? () => { t.classList.remove('on'); undo(); } : null;
   t.classList.add('on');
   clearTimeout(toastTimer);
