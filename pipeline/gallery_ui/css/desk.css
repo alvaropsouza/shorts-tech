@@ -256,7 +256,8 @@ body:not([data-view=desk]) .desk{display:none}
   .clips{border-right:0;border-bottom:1px solid var(--line)}
   .clist{display:flex;overflow-x:auto;overflow-y:hidden;padding:8px;gap:6px}
   .clips .hd{display:none}
-  .crow{grid-template-columns:48px 150px;flex:none;margin:0}
+  .crow{grid-template-columns:48px 150px;flex:none;margin:0;width:auto}
+  .crow .t{-webkit-line-clamp:2}
   .crow .th{width:48px}
   .crow[aria-current=true]::before{left:12px;right:12px;top:auto;bottom:-8px;width:auto;height:3px}
   .stage{height:72dvh;padding:10px 12px}
