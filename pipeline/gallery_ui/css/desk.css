@@ -89,7 +89,7 @@ body:not([data-view=desk]) .desk{display:none}
 .vframe.safeon video::-webkit-media-controls-panel{opacity:.35}
 
 /* laterais */
-.side{min-width:0;min-height:0;align-self:center;max-height:100%;display:flex;flex-direction:column;gap:10px;font-size:14px}
+.side{min-width:0;min-height:0;align-self:start;max-height:100%;display:flex;flex-direction:column;gap:10px;font-size:14px}
 .sidel{grid-column:1;justify-self:end;width:min(100%,320px)}
 .sider{grid-column:3;justify-self:start;width:min(100%,300px);overflow-y:auto}
 .shd{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
@@ -144,7 +144,8 @@ body:not([data-view=desk]) .desk{display:none}
 .phead{padding:16px 20px 12px;display:flex;flex-direction:column;gap:8px}
 .phead .k{font-size:12px;color:var(--ink-3);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .phead .k .num{font:700 13px/1 var(--display);font-stretch:85%;color:var(--ink-2)}
-.phead h2{margin:0;font:700 19px/1.2 var(--display);font-stretch:85%}
+.phead h2{margin:0;font:700 19px/1.2 var(--display);font-stretch:85%;text-wrap:balance}
+.crow .t,.mcard .t,.vbody .t{text-wrap:balance}
 .note{font-size:13px;padding:7px 10px;border-radius:var(--r);margin:0}
 .note.bad{background:var(--red-bg);color:var(--red-ink)}
 .note.ok{background:var(--green-bg);color:var(--green-ink)}
