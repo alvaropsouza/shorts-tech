@@ -1,9 +1,10 @@
 // Mesa de corte: lista de cortes do vídeo, player, barra de revisão, apagar, menu "⋯ Vídeo".
-import {$, $$, esc, nn, fmtDur, fmtBytes, plural, api, toast, fail, confirmBox, askNotify, reduced, active, showMenu, ytUrl} from './util.js';
+import {$, $$, esc, errBox, nn, fmtDur, fmtBytes, plural, api, toast, fail, confirmBox, askNotify, reduced, active, showMenu, ytUrl} from './util.js';
 import {S, D, UI, STATE_LABEL, keyOf, find, srcOf, warnings, matches, visible, setData, oldAudio} from './state.js';
 import {player, applyVol, stopPlayer} from './player.js';
 import {renderPanel, watchThumbs} from './sheet.js';
 import {openEditor} from './editor.js';
+import {renderSide} from './side.js';
 import {kickPoll, openReport} from './tasks.js';
 import {goHome} from './nav.js';
 import {renderHome} from './home.js';
@@ -13,7 +14,7 @@ import {loadDisc} from './discover.js';
 export async function load(selectKey) {
   let data;
   try { data = await api('/api/shorts'); }
-  catch (e) { $('#blank').textContent = `Não deu para ler os cortes (${e.message}). Confira se o gallery.py está rodando e recarregue.`; return; }
+  catch (e) { errBox($('#blank'), 'Não deu para ler os cortes', e, () => load(selectKey)); return; }
   const prevKey = S.cur && keyOf(S.cur);
   setData(data);
   S.cur = null;
@@ -53,7 +54,7 @@ export function renderClips() {
 }
 export function paintRow(c) {
   const r = rowOf(c); if (!r) return;
-  r.className = `crow st-${c.status}`; r.setAttribute('aria-current', String(S.cur === c));
+  r.className = `crow st-${c.status}` + (r.classList.contains('okflash') ? ' okflash' : ''); r.setAttribute('aria-current', String(S.cur === c));
   const th = r.querySelector('.th');  // mantém a miniatura (não recarrega o vídeo)
   const tmp = document.createElement('div'); tmp.innerHTML = rowHtml(c);
   r.querySelector('.bd').replaceWith(tmp.querySelector('.bd'));
@@ -113,9 +114,17 @@ $('#prev').onclick = () => move(-1);
 $('#next').onclick = () => move(1);
 
 /* ---------- palco ---------- */
+function reviewHtml(c) {
+  if (c.status === 'revisar') return `<button class="btn go lg" data-do="approve" title="Aprovar e ir para o próximo a revisar (A)">Aprovar e próximo<kbd>A</kbd></button>`;
+  if (c.status === 'aprovado') return `<span class="is">Aprovado</span>
+    <button class="btn lg" data-do="publish" title="Já subi no YouTube (P)">Marcar publicado<kbd>P</kbd></button>
+    <button class="linkbtn" data-do="back">voltar para a revisar</button>`;
+  return `<span class="is pub">Publicado</span><button class="linkbtn" data-do="unpublish">desmarcar</button>`;
+}
 export function renderStage() {
   const c = S.cur, blank = $('#blank');
   $('#review').hidden = !c;
+  renderSide(c);
   if (!c) {
     stopPlayer(); player.hidden = true; blank.hidden = false;
     blank.textContent = S.list.length ? 'Nenhum corte com esse filtro.' : 'Nenhum corte ainda. Na lista de vídeos, cole um link e clique em Preparar e cortar.';
@@ -132,10 +141,18 @@ export function renderStage() {
     blank.hidden = true; player.hidden = false;
     if (player.dataset.key !== c.url) { player.src = c.url; player.dataset.key = c.url; applyVol(false); }
   }
-  $$('.states button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.s === c.status)));
+  $('#rmain').innerHTML = reviewHtml(c);
+  const v = visible(), i = v.indexOf(c);
+  $('#pos').textContent = i < 0 ? '' : `${i + 1} de ${v.length}`;
+  $('#prev').disabled = i <= 0; $('#next').disabled = i < 0 || i >= v.length - 1;
   $('#trimBtn').disabled = busy || !(c.segments && c.segments.length);
 }
 $('#trimBtn').onclick = () => S.cur && openEditor(S.cur);
+$('#rmain').addEventListener('click', e => {
+  const b = e.target.closest('[data-do]'), c = S.cur; if (!b || !c) return;
+  ({approve: () => toggleApprove(c, true), publish: () => setStatus(c, 'publicado'),
+    back: () => setStatus(c, 'revisar'), unpublish: () => setStatus(c, 'aprovado')})[b.dataset.do]();
+});
 
 /* ---------- estado ---------- */
 export async function setStatus(c, st) {
@@ -149,15 +166,13 @@ export async function setStatus(c, st) {
     if (S.filter && S.cur === c && !matches(c)) { renderClips(); select(visible()[0] || null); }
   } catch (e) { c.status = before; redraw(); fail('Não deu para salvar o estado', e); }
 }
-$$('.states button').forEach(b => b.onclick = () => {
-  if (!S.cur) return;
-  if (b.dataset.s === 'aprovado' && S.cur.status === 'revisar') toggleApprove(S.cur, true); else setStatus(S.cur, b.dataset.s);
-});
 export function toggleApprove(c, advance = false) {
   if (c.status !== 'revisar') return setStatus(c, 'revisar');
   const v = visible(), i = v.indexOf(c);
   const next = advance && ([...v.slice(i + 1), ...v.slice(0, Math.max(i, 0))].find(x => x.status === 'revisar') || null);
   setStatus(c, 'aprovado');
+  const row = rowOf(c);
+  if (row && !reduced.matches) { row.classList.remove('okflash'); void row.offsetWidth; row.classList.add('okflash'); row.addEventListener('animationend', () => row.classList.remove('okflash'), {once: true}); }
   if (next) select(next);
 }
 export const togglePublish = c => setStatus(c, c.status === 'publicado' ? 'aprovado' : 'publicado');

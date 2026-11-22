@@ -7,6 +7,7 @@ import {setTab, download, copyTitle, copyDesc} from './sheet.js';
 import {openEditor, editorOpen, editorKey} from './editor.js';
 import {toggleTasks, tasksOpen} from './tasks.js';
 import {goHome} from './nav.js';
+import {toggleSafe} from './side.js';
 
 document.addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -33,7 +34,7 @@ document.addEventListener('keydown', e => {
     e.preventDefault(); togglePlay(); return;
   }
   const map = {t: () => copyTitle(c), d: () => copyDesc(c), b: () => download(c), a: () => toggleApprove(c, true), p: () => togglePublish(c),
-    e: () => c.segments && c.segments.length && openEditor(c)};
+    e: () => c.segments && c.segments.length && openEditor(c), z: () => toggleSafe()};
   const fn = map[k.toLowerCase()];
   if (fn) { e.preventDefault(); fn(); return; }
   if (k === 'Delete') { e.preventDefault(); deleteClip(c); }

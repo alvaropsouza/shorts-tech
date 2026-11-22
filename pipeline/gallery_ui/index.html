@@ -45,18 +45,33 @@
 <main class="desk" id="desk">
   <nav class="clips" id="clips" aria-label="Cortes deste vídeo"></nav>
   <section class="stage" aria-label="Corte atual">
-    <div class="screen"><video id="player" controls playsinline preload="metadata" hidden></video><div class="blank" id="blank">Carregando cortes…</div></div>
-    <div class="review" id="review" hidden>
-      <button class="ibtn" id="prev" aria-label="Corte anterior (J)" title="Corte anterior (J)">↑</button>
-      <div class="states" role="group" aria-label="Estado do corte">
-        <button data-s="revisar">A revisar</button>
-        <button data-s="aprovado" title="Aprovar e ir para o próximo a revisar (A)">Aprovado<kbd>A</kbd></button>
-        <button data-s="publicado">Publicado<kbd>P</kbd></button>
+    <div class="screen">
+      <aside class="side sidel" id="sideL" aria-label="Transcrição do corte" hidden>
+        <div class="shd"><b>Transcrição</b><small id="trNote"></small></div>
+        <div class="trwords" id="trWords"></div>
+      </aside>
+      <div class="vframe" id="vframe">
+        <video id="player" controls playsinline preload="metadata" hidden></video><div class="blank" id="blank">Carregando cortes…</div>
+        <div class="safe" id="safe" aria-hidden="true" hidden>
+          <span class="z top"><i>busca · câmera</i></span>
+          <span class="z rail"><i>curtir · comentar · compartilhar</i></span>
+          <span class="z low"><i>canal · título · música</i></span>
+        </div>
       </div>
-      <button class="ibtn" id="next" aria-label="Próximo corte (K)" title="Próximo corte (K)">↓</button>
-      <span class="sep" aria-hidden="true"></span>
-      <button class="btn ghost" id="trimBtn" title="Mover começo e fim dos trechos, reordenar, corrigir legenda (E)">Ajustar trechos<kbd>E</kbd></button>
-      <button class="btn danger-ghost" id="delBtn">Apagar<kbd>Del</kbd></button>
+      <aside class="side sider" id="sideR" aria-label="Checagem do corte" hidden></aside>
+    </div>
+    <div class="review" id="review" hidden>
+      <div class="rnav">
+        <button class="ibtn" id="prev" aria-label="Corte anterior (J)" title="Corte anterior (J)">↑</button>
+        <span class="pos" id="pos"></span>
+        <button class="ibtn" id="next" aria-label="Próximo corte (K)" title="Próximo corte (K)">↓</button>
+      </div>
+      <div class="rmain" id="rmain" role="group" aria-label="Estado do corte"></div>
+      <div class="rtools">
+        <button class="btn ghost" id="safeBtn" aria-pressed="false" title="Mostra onde os botões e o título do app do Shorts cobrem o vídeo (Z)">Zona segura<kbd>Z</kbd></button>
+        <button class="btn ghost" id="trimBtn" title="Mover começo e fim dos trechos, reordenar, corrigir legenda (E)">Ajustar trechos<kbd>E</kbd></button>
+        <button class="btn danger-ghost" id="delBtn" title="Apagar corte (Delete)">Apagar</button>
+      </div>
     </div>
   </section>
   <aside class="panel" aria-label="Corte">
@@ -239,6 +254,7 @@
     <dt><kbd>B</kbd> <kbd>T</kbd> <kbd>D</kbd></dt><dd>Baixar mp4 · copiar título · copiar descrição com hashtags</dd>
     <dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></dt><dd>Abas Publicar · Editar · Detalhes</dd>
     <dt><kbd>E</kbd></dt><dd>Abrir o editor de trechos</dd>
+    <dt><kbd>Z</kbd></dt><dd>Mostrar/esconder a zona segura do Shorts</dd>
     <dt><kbd>Delete</kbd></dt><dd>Apagar corte (pede confirmação)</dd>
     <dt><kbd>−</kbd><kbd>+</kbd> <kbd>M</kbd></dt><dd>Volume geral · silenciar</dd>
     <dt><kbd>/</kbd></dt><dd>Buscar</dd>

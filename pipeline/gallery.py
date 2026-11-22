@@ -180,6 +180,7 @@ def collect() -> list[dict]:
                 "why": c.get("why", ""), "products": c.get("products", []),
                 "music": c.get("music"), "status": status.get(cid, "revisar"), "qa": qa, "old_audio": old_audio,
                 "thumbs": _thumbs(vid, out_dir, thumbs.get(cid, [])),
+                "stats": {k: _num(r.get(k)) for k in ("jump_cuts", "removed_silence_s", "static_max_s", "push_ins")},
             })
         channel = info.get("channel") or info.get("uploader") or ""
         work = WORK / vid
@@ -1257,6 +1258,43 @@ def trim_info(source, clip) -> dict:
             "duration": info.get("duration") or (words[-1]["e"] if words else 0)}
 
 
+def _num(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+HESITATION = re.compile(  # = render.HESITATION (a legenda não mostra; a transcrição do corte também não)
+    r"^(ã+h*n*|hã+|a+h{2,}|ahn|[eé]{2,}h*|eh+|h?[uũ]+m{2,}|hu+m+|hm+|mhm+|uh+|er+m*)[.,!?…]*$",
+    re.IGNORECASE)
+
+
+def clip_words(source, clip) -> dict:
+    """Words of a rendered cut on the cut's own clock (for the transcript beside the player).
+    Exact when render.py saved the kept stretches ("keeps" in results.json); older renders fall
+    back to the segments, squeezed evenly by the silence that was removed (close, not exact)."""
+    vid = str(source)
+    c = _clip_entry(_load(_clips_file(vid), {}), clip)
+    r = _load(OUTPUT / vid / "results.json", {}).get(str(int(clip)), {})
+    words = _load(WORK / vid / "words.json", {}).get("words", [])
+    keeps, exact = r.get("keeps"), True
+    if not keeps:
+        exact = False
+        keeps = c.get("segments") or [[c.get("start"), c.get("end")]]
+    total = sum(b - a for a, b in keeps) or 1
+    scale = 1.0 if exact else min(1.0, (_num(r.get("duration")) or total) / total)
+    out, t0 = [], 0.0
+    for a, b in keeps:
+        for w in words:
+            mid = (w["s"] + w["e"]) / 2
+            if a <= mid <= b and not HESITATION.match(w["w"]):
+                out.append({"w": w["w"], "s": round(t0 + (max(w["s"], a) - a) * scale, 3),
+                            "e": round(t0 + (min(w["e"], b) - a) * scale, 3), "p": w.get("p", 1)})
+        t0 += (b - a) * scale
+    return {"words": out, "exact": exact}
+
+
 def _after_render(job: Job) -> None:
     """New render may have a new file name (title changed): drop the superseded mp4 of this clip."""
     vid, cid = job.meta["vid"], int(job.meta["clip"])
@@ -1574,9 +1612,12 @@ def _auto_discover_loop() -> None:
 
 
 def discover_data(run=None) -> dict:
-    runs = sorted((p.stem for p in DISCOVER_DIR.glob("*.json") if p.name != HIDDEN.name), reverse=True)
+    # só rankings (<data>_<hora>.json); history.json, cache.json e hidden.json moram na mesma pasta
+    runs = sorted((p.stem for p in DISCOVER_DIR.glob("*.json") if re.fullmatch(r"\d{4}-\d{2}-\d{2}(_\d{4})?", p.stem)),
+                  reverse=True)
     stamp = run if run in runs else (runs[0] if runs else None)
     items = _load(DISCOVER_DIR / f"{stamp}.json", []) if stamp else []
+    items = [v for v in items if isinstance(v, dict)] if isinstance(items, list) else []
     hidden = set(_load(HIDDEN, []))
     perm = {c.get("name", "").strip().lower(): c.get("permission", "?") for c in _channels_cfg().get("channels", [])}
     blocked = blocked_channels()
@@ -1854,6 +1895,12 @@ class Handler(BaseHTTPRequestHandler):
             q = parse_qs(urlparse(self.path).query)
             try:
                 return self._json(trim_info((q.get("source") or [""])[0], (q.get("clip") or ["0"])[0]))
+            except (ApiError, ValueError) as e:
+                return self._json({"error": str(e)}, 400)
+        if path == "/api/clipwords":
+            q = parse_qs(urlparse(self.path).query)
+            try:
+                return self._json(clip_words((q.get("source") or [""])[0], (q.get("clip") or ["0"])[0]))
             except (ApiError, ValueError) as e:
                 return self._json({"error": str(e)}, 400)
         if path == "/api/report":

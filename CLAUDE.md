@@ -22,8 +22,10 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
 - `pipeline/gallery.py` → galeria "mesa de corte" em http://localhost:8765. UI em `pipeline/gallery_ui/`
   (`index.html` só marcação + `css/` + `js/` em módulos ES, sem build, servidos em `/ui/`; `main.js` entra,
   `state.js` estado, `desk.js` mesa, `sheet.js` painel, `editor.js` trechos, `tasks.js` tarefas, `home.js`/
-  `discover.js` tela inicial, `nav.js` rotas, `keys.js` atalhos; `window.__mesa` p/ depurar). Mesa: lista de
-  cortes | player | painel com abas Publicar/Editar/Detalhes; ações do vídeo no menu "⋯ Vídeo" (renderizar
+  `discover.js` tela inicial, `nav.js` rotas, `keys.js` atalhos, `side.js` laterais do player; `window.__mesa` p/ depurar). Mesa: lista de
+  cortes | player | painel com abas Publicar/Editar/Detalhes; ao lado do player: transcrição do corte sincronizada
+  (`/api/clipwords`, exata via `keeps` no results.json, senão aproximada) e checagem (QA, primeiros 3 s, final,
+  ritmo); zona segura do app do Shorts por cima do vídeo (Z); barra de revisão com "Aprovar e próximo" (A); ações do vídeo no menu "⋯ Vídeo" (renderizar
   todos de novo, liberar source.mp4, excluir); gaveta "Tarefas" (G) com progresso/log/cancelar/tentar de novo;
   estados revisar/aprovado/publicado → `output/<id>/status.json` (migra `published.json`),
   atalhos (`?`), apagar corte/vídeo → `output/.lixeira/` com restaurar; `work/<id>` só é

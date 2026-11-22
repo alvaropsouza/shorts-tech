@@ -1038,7 +1038,8 @@ def render_clip(src: Path, words: list[dict], clip: dict, out_dir: Path, tmp: Pa
             "jump_cuts": len(keeps) - 1, "speaker_switches": plan.switches, "camera_cuts": len(cuts),
             "cuts_on_sound": snap.get("on_sound_after"),
             "fit_layout_share": round(fit_share, 2),
-            "static_max_s": round(comp.static_max, 1), "push_ins": len(comp.drift_spans), "qa": qa}
+            "static_max_s": round(comp.static_max, 1), "push_ins": len(comp.drift_spans), "qa": qa,
+            "keeps": [[round(a, 3), round(b, 3)] for a, b in keeps]}  # galeria: transcrição no tempo do corte
 
 
 # words a finished thought practically never ends on (Whisper often drops the final period,

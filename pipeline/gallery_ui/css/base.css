@@ -37,6 +37,13 @@ kbd{font:600 11px/1 var(--display);font-stretch:90%;border:1px solid currentColo
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .muted{color:var(--ink-3)}
 .empty-note{color:var(--ink-3);margin:8px 0}
+/* erro de carga: o que houve, por quê, e tentar de novo */
+.errbox{display:flex;gap:12px;align-items:flex-start;background:var(--red-bg);border:1px solid #E3A3A6;border-radius:var(--r-lg);padding:12px 14px;color:#7E1A1E;max-width:640px;grid-column:1/-1}
+.errbox::before{content:"!";flex:none;width:22px;height:22px;border-radius:50%;background:var(--red);color:#fff;font:800 14px/22px var(--display);text-align:center}
+.errbox div{flex:1;min-width:0}
+.errbox b{display:block;color:var(--red)}
+.errbox small{display:block;font-size:13px;overflow-wrap:anywhere;margin-top:2px}
+.errbox .btn{align-self:center}
 
 /* botões: principal escuro, go verde, ghost contorno, quiet só texto, danger vermelho */
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--film);background:var(--film);color:#fff;border-radius:var(--r);padding:7px 13px;font-weight:700;font-size:14px;line-height:1.2;text-decoration:none;white-space:nowrap}

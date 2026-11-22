@@ -35,6 +35,13 @@ export async function api(path, body) {
   return j;
 }
 
+// caixa de erro com "Tentar de novo" (retry: função chamada no clique)
+export function errBox(el, title, err, retry) {
+  const why = /failed to fetch|networkerror/i.test(err?.message || '') ? 'A galeria não respondeu. Ela pode estar reiniciando; confira se o gallery.py está rodando.' : (err?.message || String(err || ''));
+  el.innerHTML = `<div class="errbox" role="alert"><div><b>${esc(title)}</b><small>${esc(why)}</small></div>${retry ? '<button class="btn ghost sm">Tentar de novo</button>' : ''}</div>`;
+  if (retry) el.querySelector('.errbox button').onclick = e => { e.currentTarget.disabled = true; e.currentTarget.textContent = 'Tentando…'; retry(); };
+}
+
 let toastTimer;
 export function toast(msg, {undo, error} = {}) {
   const t = $('#toast'), u = $('#toastUndo');

@@ -1,5 +1,5 @@
 // Vídeos em alta (discover.py): ranking, filtros, temas de busca, login do YouTube, canais bloqueados.
-import {$, $$, esc, nn, fmtN, fmtAge, fmtLen, hhmm, ddmm, stampDate, ytUrl, api, toast, fail, copy, confirmBox, askNotify, notify, store, active, running} from './util.js';
+import {$, $$, esc, errBox, nn, fmtN, fmtAge, fmtLen, hhmm, ddmm, stampDate, ytUrl, api, toast, fail, copy, confirmBox, askNotify, notify, store, active, running} from './util.js';
 import {D, UI, allThemes, multiTheme, themeName, pickTheme} from './state.js';
 import {renderHome, Q720} from './home.js';
 import {openSource} from './nav.js';
@@ -19,7 +19,7 @@ function cookieInfo(ck) {
 export async function loadDisc(run) {
   let d;
   try { d = await api('/api/discover' + (run ? '?run=' + encodeURIComponent(run) : (D.data && D.data.stamp && D.keepRun ? '?run=' + encodeURIComponent(D.data.stamp) : ''))); }
-  catch (e) { $('#dGrid').innerHTML = `<p class="empty-note">Não deu para ler a descoberta: ${esc(e.message)}</p>`; return; }
+  catch (e) { errBox($('#dGrid'), 'Não deu para carregar os vídeos em alta', e, () => loadDisc(run)); return; }
   const finished = D.data && running(D.data.job) && d.job && !running(d.job);
   D.data = d;
   if (finished) {
