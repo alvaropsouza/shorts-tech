@@ -201,7 +201,7 @@ body:not([data-view=desk]) .desk{display:none}
 .form label.f{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;font-weight:700;margin:16px 0 6px}
 .form label.f small{font-weight:400;color:var(--ink-3)}
 .form .field.title{font-weight:700}
-.form textarea.field{min-height:170px}
+.form textarea.field{min-height:170px;field-sizing:content}  /* cresce com o texto: só o painel rola */
 .form textarea.field.tagsf{min-height:0;field-sizing:content;resize:none;color:var(--blue)}
 .seg2{display:inline-flex;background:var(--sunk);border-radius:var(--r);padding:3px}
 .seg2 button{border:0;background:none;border-radius:4px;padding:5px 12px;font-size:13px;color:var(--ink-2);font-weight:600}
