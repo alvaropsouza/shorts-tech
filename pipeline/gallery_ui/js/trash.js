@@ -1,6 +1,7 @@
 // Lixeira: cortes e vídeos apagados, restaurar, esvaziar (definitivo).
 import {$, esc, nn, fmtBytes, api, toast, fail} from './util.js';
-import {D} from './state.js';
+import {D, srcOf} from './state.js';
+import {openSource} from './nav.js';
 import {load, trashCount} from './desk.js';
 import {loadDisc} from './discover.js';
 
@@ -51,7 +52,14 @@ $('#trashDlg').addEventListener('click', async e => {
   else if (t === 'restore') {
     b.disabled = true;
     const idx = [...$('#trashBody').querySelectorAll('[data-t=restore]')].indexOf(b);
-    try { await api('/api/restore', {item: b.dataset.id}); await load(b.dataset.k || null); toast(b.dataset.kind === 'clip' ? 'Corte restaurado' : 'Vídeo restaurado'); }
+    try {
+      const r = await api('/api/restore', {item: b.dataset.id}); await load(b.dataset.k || null);
+      const clip = b.dataset.kind === 'clip';
+      // "Abrir" leva direto ao corte (ou vídeo) restaurado, que pode estar longe da tela atual
+      const act = srcOf(r.source)?.clips.length
+        ? {label: 'Abrir', run: () => { $('#trashDlg').close(); openSource(r.source, clip ? r.clip : null); }} : null;
+      toast(clip ? 'Corte restaurado' : 'Vídeo restaurado', {act});
+    }
     catch (err) { fail('Não deu para restaurar', err); }
     openTrash(idx);
   } else if (t === 'empty') {

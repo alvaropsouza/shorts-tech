@@ -14,7 +14,7 @@ document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)
       && !editorOpen() && !document.querySelector('dialog[open]')) {
     const u = $('#toastUndo');
-    if (!u.hidden && $('#toast').classList.contains('on')) { e.preventDefault(); u.click(); }
+    if (!u.hidden && u.dataset.undo && $('#toast').classList.contains('on')) { e.preventDefault(); u.click(); }
     return;
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return;

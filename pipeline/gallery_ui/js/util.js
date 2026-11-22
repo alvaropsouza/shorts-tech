@@ -43,17 +43,21 @@ export function errBox(el, title, err, retry) {
 }
 
 let toastTimer;
-export function toast(msg, {undo, error} = {}) {
+// act: {label, run} = botão de ação no aviso no lugar do Desfazer (ex.: "Abrir" depois de restaurar)
+export function toast(msg, {undo, error, act} = {}) {
   const t = $('#toast'), u = $('#toastUndo');
   $('#toastMsg').textContent = msg;
   t.classList.toggle('err', !!error);
-  u.hidden = !undo; u.title = undo ? 'Desfazer (Ctrl+Z)' : '';
-  u.onclick = undo ? () => { t.classList.remove('on'); undo(); } : null;
+  const run = undo || act?.run;
+  u.hidden = !run; u.title = undo ? 'Desfazer (Ctrl+Z)' : '';
+  u.textContent = undo || !act ? 'Desfazer' : act.label;
+  u.dataset.undo = undo ? '1' : '';
+  u.onclick = run ? () => { t.classList.remove('on'); run(); } : null;
   t.classList.add('on');
   clearTimeout(toastTimer);
   // tempo de leitura: ~1,8 s para frases curtas, mais para as longas; erro e desfazer ficam mais
   const read = Math.min(7000, 1400 + String(msg).length * 45);
-  toastMs = Math.max(read, undo ? 6000 : error ? 5000 : 1800);
+  toastMs = Math.max(read, run ? 6000 : error ? 5000 : 1800);
   if (!held()) toastTimer = setTimeout(() => t.classList.remove('on'), toastMs);
 }
 // mouse ou foco no aviso: não some (dá tempo de alcançar o Desfazer); ao sair, mais um pouco
