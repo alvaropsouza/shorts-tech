@@ -151,6 +151,7 @@ def collect() -> list[dict]:
     cfg = load_discover_cfg()
     act, ids = active_id(cfg), {p["id"] for p in profiles(cfg)}
     sources = []
+    credits = {t["music"]: t["credit"] for t in music_tracks()}
     dirs = [p for p in OUTPUT.iterdir() if p.is_dir() and not p.name.startswith(".")
             and _owner_visible(p.name, act, ids)]
     for out_dir in sorted(dirs, key=lambda p: p.stat().st_mtime, reverse=True):
@@ -184,7 +185,7 @@ def collect() -> list[dict]:
                 "description": c.get("description", ""), "hashtags": c.get("hashtags", []),
                 "score": c.get("score"), "kind": kinds.get(cid) or c.get("kind", "conteudo"),
                 "why": c.get("why", ""), "products": c.get("products", []),
-                "music": c.get("music"), "status": status.get(cid, "revisar"), "qa": qa, "old_audio": old_audio,
+                "music": c.get("music"), "music_credit": bool(credits.get(c.get("music"))), "status": status.get(cid, "revisar"), "qa": qa, "old_audio": old_audio,
                 "thumbs": _thumbs(vid, out_dir, thumbs.get(cid, [])),
                 "cover": c.get("cover") or {}, "covers": covers.get(int(cid), []),
                 "stats": {k: _num(r.get(k)) for k in ("jump_cuts", "removed_silence_s", "static_max_s", "push_ins")},
@@ -335,6 +336,11 @@ def restore(item_id) -> dict:
         if target.exists():
             raise ApiError(f"output/{src} já existe (foi renderizado de novo); apague essa versão antes")
         _move(item / "output", target)
+        if (item / "clips.json").is_file() and (WORK / src).is_dir():  # veio de "gerar cortes de novo"
+            cp = WORK / src / "clips.json"
+            if cp.is_file():
+                shutil.copy2(cp, WORK / src / "clips.regen.json")
+            shutil.copy2(item / "clips.json", cp)
     else:
         target.mkdir(exist_ok=True)
         f = item / meta["file"]
@@ -847,7 +853,7 @@ def _restore_other(kind: str, d: dict) -> None:
     vid = meta.get("vid")
     if not vid or not SRC_RE.match(str(vid)):
         return
-    j = shorts_job(vid) if kind == "shorts" else render_job(vid, int(meta.get("clip") or 0))
+    j = shorts_job(vid, bool(meta.get("avoid"))) if kind == "shorts" else render_job(vid, int(meta.get("clip") or 0))
     j.cmd, j.title = d["cmd"], d.get("title") or j.title
     JOBS[j.key] = j
     if d.get("status") == "running":
@@ -1067,7 +1073,10 @@ SHORTS_NOTE = (
     "decida sozinho e vá até o fim do fluxo da skill /shorts (preparar se faltar, ler, escolher, "
     "escrever work/<id>/clips.json, renderizar, controle de qualidade). Chame o Python sempre pela "
     "ferramenta Bash exatamente como `.venv/Scripts/python.exe pipeline/<script>.py ...`, a partir "
-    "da raiz, sem cd, sem pipes e sem redirecionamentos (outros comandos são negados). Não abra a "
+    "da raiz, sem cd, sem pipes e sem redirecionamentos (outros comandos são negados). Nunca rode "
+    "nada em segundo plano (run_in_background): a sessão encerra antes de terminar. Renderize um "
+    "corte por vez, em primeiro plano, com `render.py work/<id> --only N` e timeout 600000 (todos "
+    "de uma vez passam do limite de 10 min do Bash). Não abra a "
     "galeria e não mexa em output/<id>/status.json. No fim, responda só com o resumo do passo 8 "
     "em PT-BR normal (frases completas)."
 )
@@ -1143,9 +1152,15 @@ def shorts_parse(job: Job, line: str) -> list[str]:
     return out
 
 
-def shorts_job(vid: str) -> Job:
+def shorts_job(vid: str, avoid: bool = False) -> Job:
     claude = shutil.which("claude") or shutil.which("claude.exe") or "claude"
     prompt = f"/shorts https://www.youtube.com/watch?v={vid}"
+    note = SHORTS_NOTE
+    if avoid and (WORK / vid / "clips.prev.json").is_file():
+        note += (f" Esta é uma nova geração: o usuário descartou os cortes anteriores (estão em "
+                 f"work/{vid}/clips.prev.json). Leia esse arquivo e escolha momentos diferentes; não "
+                 "repita trechos que já viraram corte, a não ser que um deles seja claramente o melhor "
+                 "do vídeo e você o monte de outro jeito.")
     tid = video_theme_id(vid)
     t = active_profile(_channels_cfg(), tid) if tid else None
     if t:  # texto atual do perfil (pode ter sido editado depois do preparo)
@@ -1154,10 +1169,10 @@ def shorts_job(vid: str) -> Job:
     cmd = [claude, "-p", prompt,
            "--output-format", "stream-json", "--verbose",
            "--permission-mode", "dontAsk", "--allowedTools", SHORTS_TOOLS,
-           "--append-system-prompt", SHORTS_NOTE]
+           "--append-system-prompt", note]
     title = _load(WORK / vid / "info.json", {}).get("title") or vid
     return Job(f"shorts:{vid}", "shorts", cmd, f"Gerando cortes: {title}"[:120],
-               logfile=WORK / vid / "shorts.jsonl", parse=shorts_parse, meta={"vid": vid})
+               logfile=WORK / vid / "shorts.jsonl", parse=shorts_parse, meta={"vid": vid, "avoid": avoid})
 
 
 def shorts_run(vid) -> dict:
@@ -1169,6 +1184,30 @@ def shorts_run(vid) -> dict:
     if _load(OUTPUT / vid / "results.json", {}):
         raise ApiError("esse vídeo já tem cortes; abra a mesa de corte para ajustar")
     return _add_job(shorts_job(vid))
+
+
+def shorts_regen(vid, avoid=True) -> dict:
+    """Nova seleção de cortes: output/<id> inteiro vai para a lixeira (restaurável, com o clips.json
+    junto), work/<id>/clips.json vira clips.prev.json e o /shorts roda de novo."""
+    vid = parse_vid(vid)
+    out_dir = _source_dir(vid)
+    if not (shutil.which("claude") or shutil.which("claude.exe")):
+        raise ApiError("não achei o Claude Code (comando claude) no PATH desta máquina")
+    if not (WORK / vid / "source.mp4").is_file():
+        raise ApiError("o vídeo baixado (work/<id>/source.mp4) não existe mais: prepare de novo antes")
+    busy = [j for k, j in JOBS.items() if j.status in ("queued", "running", "waiting")
+            and (k == f"shorts:{vid}" or k.startswith(f"render:{vid}:") or k == f"thumbs:{vid}")]
+    if busy:
+        raise ApiError("esse vídeo tem tarefa rodando (render, capas ou cortes): espere ou cancele antes")
+    clips_p = WORK / vid / "clips.json"
+    with CLIPS_LOCK:
+        res = delete(vid)  # output/<id> → lixeira (tipo "source": Restaurar devolve os cortes)
+        item = TRASH / res["item"]
+        if clips_p.is_file():
+            shutil.copy2(clips_p, item / "clips.json")
+            os.replace(clips_p, WORK / vid / "clips.prev.json")
+    j = _add_job(shorts_job(vid, bool(avoid)))
+    return {**j, "item": res["item"]}
 
 
 # ---------- ajustar corte: editar clips.json e renderizar só esse corte ----------
@@ -1387,6 +1426,63 @@ def cover_delete(source, clip, file) -> dict:
     return {"ok": True, "covers": _covers(out_dir.name, out_dir).get(int(clip), [])}
 
 
+# ---------- trilha: catálogo (assets/music/catalog.json) + músicas enviadas pelo usuário (assets/music/meus) ----------
+
+MUSIC_DIR = ROOT / "assets" / "music"
+MUSIC_MINE = MUSIC_DIR / "meus"
+MUSIC_EXT = (".mp3", ".wav", ".m4a", ".ogg", ".flac")
+MUSIC_LUFS = -24.0  # = render.py --music-lufs
+
+
+def music_tracks() -> list[dict]:
+    cat = {t["music"]: t for t in _load(MUSIC_DIR / "catalog.json", {}).get("tracks", [])}
+    out = []
+    for f in sorted(MUSIC_DIR.rglob("*")):
+        if f.suffix.lower() not in MUSIC_EXT or not f.is_file():
+            continue
+        mine = MUSIC_MINE in f.parents
+        t = cat.get(f.stem, {})
+        out.append({"music": f.stem, "title": t.get("title") or f.stem.replace("_", " "),
+                    "mood": t.get("mood", ""), "use": t.get("use", ""), "credit": t.get("credit", ""),
+                    "mine": mine, "url": "/music/" + quote(f.relative_to(MUSIC_DIR).as_posix())})
+    out.sort(key=lambda t: (not t["mine"], t["title"].lower()))
+    return out
+
+
+def music_credit(name) -> str:
+    return next((t["credit"] for t in music_tracks() if t["music"] == name), "") if name else ""
+
+
+def music_upload(name, data) -> dict:
+    """mp3/wav/m4a/ogg enviado pela galeria (data URL) → assets/music/meus/<nome>.<ext>."""
+    import base64
+    m = re.match(r"^data:audio/([\w.+-]+);base64,(.+)$", str(data or ""), re.S)
+    if not m:
+        raise ApiError("mande um arquivo de áudio (MP3, WAV, M4A ou OGG)")
+    ext = {"mpeg": ".mp3", "mp3": ".mp3", "wav": ".wav", "x-wav": ".wav", "wave": ".wav", "mp4": ".m4a",
+           "x-m4a": ".m4a", "m4a": ".m4a", "aac": ".m4a", "ogg": ".ogg", "flac": ".flac", "x-flac": ".flac"}.get(m[1].lower())
+    if not ext:
+        raise ApiError(f"formato de áudio não aceito ({m[1]}): use MP3, WAV, M4A ou OGG")
+    raw = base64.b64decode(m[2])
+    if len(raw) > 40 * 1024 * 1024:
+        raise ApiError("arquivo grande demais (máx. 40 MB)")
+    base = re.sub(r"[^\w-]+", "_", Path(str(name or "musica")).stem, flags=re.A).strip("_")[:60] or "musica"
+    taken = {f.stem.lower() for f in MUSIC_DIR.rglob("*") if f.is_file()}
+    stem, k = base, 2
+    while stem.lower() in taken:  # nome único: o render acha a faixa pelo nome
+        stem, k = f"{base}_{k}", k + 1
+    MUSIC_MINE.mkdir(parents=True, exist_ok=True)
+    (MUSIC_MINE / (stem + ext)).write_bytes(raw)
+    return {"ok": True, "music": stem, "tracks": music_tracks()}
+
+
+def _set_music_credit(desc: str, credit: str) -> str:
+    """Troca a linha "Música: ..." da descrição pelo crédito da faixa nova (ou tira, se não precisa)."""
+    lines = [ln for ln in str(desc or "").splitlines() if not re.match(r"^\s*m[úu]sica:", ln, re.I)]
+    txt = "\n".join(lines).rstrip()
+    return (txt + "\n\n" + credit).strip() if credit else txt
+
+
 def trim_info(source, clip) -> dict:
     vid = str(source)
     c = _clip_entry(_load(_clips_file(vid), {}), clip)
@@ -1406,6 +1502,7 @@ def trim_info(source, clip) -> dict:
     info = _load(WORK / vid / "info.json", {})
     return {"segments": segs, "words": keep, "source_url": f"/source/{quote(vid)}" if src.exists() else None,
             "backup": (WORK / vid / "clips.json.bak").exists(), "title": c.get("title", ""),
+            "music": c.get("music"), "music_lufs": c.get("music_lufs", MUSIC_LUFS), "music_default": MUSIC_LUFS,
             "duration": info.get("duration") or (words[-1]["e"] if words else 0)}
 
 
@@ -1515,7 +1612,7 @@ def _fix_words(vid: str, fixes, fix_all: bool = False) -> int:
     return n
 
 
-def trim_save(source, clip, segments, fixes=None, fix_all=False) -> dict:
+def trim_save(source, clip, segments, fixes=None, fix_all=False, music=False, music_lufs=None) -> dict:
     vid, cid = str(source), int(clip)
     out_dir = _source_dir(vid)
     if not isinstance(segments, list) or not segments:
@@ -1542,6 +1639,21 @@ def trim_save(source, clip, segments, fixes=None, fix_all=False) -> dict:
         c["segments"] = segs
         c.pop("start", None)
         c.pop("end", None)
+        if music is not False:  # False = não mexe; None/"" = sem trilha
+            if music and music not in {t["music"] for t in music_tracks()}:
+                raise ApiError(f"música não encontrada: {music}")
+            if (music or None) != c.get("music"):
+                c["description"] = _set_music_credit(c.get("description", ""), music_credit(music))
+            if music:
+                c["music"] = music
+            else:
+                c.pop("music", None)
+        if music_lufs is not None:
+            v = max(-40.0, min(-14.0, round(float(music_lufs), 1)))
+            if v == MUSIC_LUFS:
+                c.pop("music_lufs", None)
+            else:
+                c["music_lufs"] = v
         _save_clips(p, data)
     status = load_status(out_dir)  # conteúdo mudou: volta para revisão
     status[str(cid)] = "revisar"
@@ -1644,17 +1756,84 @@ def _all_video_ids() -> set[str]:
 
 def _identity(url: str) -> dict:
     """Name/id/avatar of your own channel (best effort; empty if YouTube refuses)."""
-    try:
-        import yt_dlp
-        with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "extract_flat": True,
-                               "playlistend": 1, "skip_download": True}) as y:
-            r = y.extract_info(url + "/videos", download=False) or {}
-    except Exception:  # noqa: BLE001
+    import yt_dlp
+    r = {}
+    # canal novo (só Shorts) não tem aba "Vídeos": /videos dá erro; a página do canal traz o avatar também
+    for suf in ("/videos", "", "/shorts"):
+        try:
+            with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "extract_flat": True,
+                                   "playlistend": 1, "skip_download": True}) as y:
+                r = y.extract_info(url + suf, download=False) or {}
+            break
+        except Exception:  # noqa: BLE001
+            continue
+    if not r:
         return {}
     th = r.get("thumbnails") or []
     av = next((t["url"] for t in th if t.get("id") == "avatar_uncropped"), None) \
         or next((t["url"] for t in th if "avatar" in str(t.get("id"))), None)
     return {"yt_name": r.get("channel") or r.get("uploader"), "yt_id": r.get("channel_id"), "avatar": av}
+
+
+def _color_name(r: int, g: int, b: int) -> str:
+    """Portuguese name of a color, close enough for an image prompt (the hex goes along)."""
+    import colorsys
+    h, s, v = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
+    h *= 360
+    if v < 0.16:
+        return "preto"
+    if s < 0.14:
+        return "branco" if v > 0.85 else "cinza-claro" if v > 0.6 else "cinza-escuro"
+    if s < 0.35 and 20 <= h < 60 and v > 0.6:
+        return "bege pergaminho"
+    if 15 <= h < 45 and v < 0.55:
+        return "marrom" if s > 0.35 else "sépia escuro"
+    if 15 <= h < 50 and s < 0.55:
+        return "bronze envelhecido"
+    if h < 12 or h >= 345:
+        return "vermelho-sangue" if v < 0.6 else "vermelho"
+    for top, name in ((40, "laranja"), (52, "dourado" if s < 0.75 or v < 0.8 else "amarelo-ouro"), (68, "amarelo"),
+                      (160, "verde"), (195, "ciano"), (250, "azul"), (285, "roxo"), (330, "magenta"), (345, "rosa")):
+        if h < top:
+            return name
+    return "vermelho"
+
+
+def _avatar_palette(url: str) -> list[dict]:
+    """Main colors of the channel avatar (k-means), most present first: [{hex, name, share}].
+    Used by the AI cover prompt so covers match the channel identity. Empty on any failure."""
+    try:
+        import urllib.request
+        import cv2
+        import numpy as np
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        raw = urllib.request.urlopen(req, timeout=15).read()
+        img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
+        img = cv2.resize(img, (96, 96), interpolation=cv2.INTER_AREA)
+        yy, xx = np.mgrid[:96, :96]  # avatars are shown round: corners don't count
+        px = img[(yy - 47.5) ** 2 + (xx - 47.5) ** 2 <= 46 ** 2].astype(np.float32)
+        _, lab, cen = cv2.kmeans(px, 6, None, (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 0.5),
+                                 3, cv2.KMEANS_PP_CENTERS)
+        cnt = np.bincount(lab.ravel(), minlength=6) / len(lab)
+    except Exception:  # noqa: BLE001
+        return []
+    out, seen = [], set()
+    for k in np.argsort(-cnt):
+        b, g, r = (int(x) for x in cen[k])
+        name = _color_name(r, g, b)
+        if name in seen or cnt[k] < 0.03:
+            continue
+        seen.add(name)
+        out.append({"hex": f"#{r:02x}{g:02x}{b:02x}", "name": name, "share": round(float(cnt[k]), 2),
+                    "sat": max(r, g, b) - min(r, g, b)})
+    out = out[:5]
+    # destaque = a cor mais viva (anel, logo), mesmo ocupando pouco da foto
+    vivid = max(out, key=lambda x: x["sat"], default=None)
+    if vivid and vivid["sat"] >= 90:
+        vivid["accent"] = True
+    for x in out:
+        x.pop("sat")
+    return out
 
 
 def profile_save(d: dict) -> dict:
@@ -1680,15 +1859,28 @@ def profile_save(d: dict) -> dict:
     if "yt_url" in d:
         raw = str(d.get("yt_url") or "").strip()
         if not raw:
-            for k in ("yt_url", "yt_name", "yt_id", "avatar"):
+            for k in ("yt_url", "yt_name", "yt_id", "avatar", "cover_palette"):
                 p.pop(k, None)
         else:
             url = channel_url(raw)
-            if url != p.get("yt_url"):
+            if url != p.get("yt_url") or not p.get("avatar"):  # sem foto (busca falhou antes): tenta de novo
                 p["yt_url"] = url
+                old_av = p.get("avatar")
                 for k, v in _identity(url).items():
                     if v:
                         p[k] = v
+                if p.get("avatar") != old_av:
+                    p.pop("cover_palette", None)
+    if p.get("avatar") and not p.get("cover_palette"):  # cores do avatar → prompt da capa com IA
+        pal = _avatar_palette(p["avatar"])
+        if pal:
+            p["cover_palette"] = pal
+    if "cover_colors" in d:  # cores escritas à mão pelo usuário: valem no lugar das do avatar
+        txt = str(d.get("cover_colors") or "").strip()
+        if txt:
+            p["cover_colors"] = txt[:300]
+        else:
+            p.pop("cover_colors", None)
     for k in ("queries", "keywords"):
         if k in d:
             p[k] = [str(x).strip() for x in d.get(k) or [] if str(x).strip()]
@@ -2098,11 +2290,14 @@ POST_ROUTES = {
     "/api/cover/upload": lambda d: cover_upload(d["source"], d["clip"], d["data"]),
     "/api/cover/suggest": lambda d: cover_suggest(d["source"], d.get("clip")),
     "/api/cover/delete": lambda d: cover_delete(d["source"], d["clip"], d["file"]),
-    "/api/trim": lambda d: trim_save(d["source"], d["clip"], d["segments"], d.get("fixes"), d.get("fix_all")),
+    "/api/trim": lambda d: trim_save(d["source"], d["clip"], d["segments"], d.get("fixes"), d.get("fix_all"),
+                                     d.get("music", False), d.get("music_lufs")),
+    "/api/music/upload": lambda d: music_upload(d.get("name"), d["data"]),
     "/api/rerender": lambda d: rerender(d["source"], d["clip"]),
     "/api/rerender-all": lambda d: rerender_all(d["source"], d.get("include_published", False)),
     "/api/delete-source": lambda d: delete_source(d["source"]),
     "/api/shorts/run": lambda d: shorts_run(d["id"]),
+    "/api/shorts/regen": lambda d: shorts_regen(d["id"], d.get("avoid", True)),
     "/api/video/profile": lambda d: set_video_profile(d["id"], d.get("profile")),
     "/api/status": lambda d: set_status(d["source"], d["clip"], d["status"]),
     "/api/kind": lambda d: set_kind(d["source"], d["clip"], d["kind"]),
@@ -2162,6 +2357,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/discover":
             q = parse_qs(urlparse(self.path).query)
             return self._json(discover_data((q.get("run") or [None])[0]))
+        if path == "/api/music":
+            return self._json({"tracks": music_tracks(), "default": MUSIC_LUFS})
         if path == "/api/jobs":
             return self._json(jobs_list())
         if path == "/api/jobs/log":
@@ -2195,6 +2392,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"text": p.read_text(encoding="utf-8")})
         if path.startswith("/video/"):
             return self._video(OUTPUT, unquote(path[len("/video/"):]))
+        if path.startswith("/music/"):  # ouvir a trilha no editor
+            return self._video(MUSIC_DIR, unquote(path[len("/music/"):]))
         if path.startswith("/source/"):  # vídeo original, para ouvir as bordas ao ajustar um corte
             vid = unquote(path[len("/source/"):])
             if not SRC_RE.match(vid):

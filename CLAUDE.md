@@ -28,11 +28,14 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
   (`index.html` só marcação + `css/` + `js/` em módulos ES, sem build, servidos em `/ui/`; `main.js` entra,
   `state.js` estado, `desk.js` mesa, `sheet.js` painel, `editor.js` trechos, `tasks.js` tarefas, `home.js`/
   `discover.js` tela inicial, `nav.js` rotas, `keys.js` atalhos, `side.js` laterais do player; `window.__mesa` p/ depurar). Mesa: lista de
-  cortes | player | painel com abas Publicar/Editar/Detalhes; ao lado do player: transcrição do corte sincronizada
+  cortes | player | painel com abas Publicar/Editar (detalhes do corte no fim de Editar; avisos = selo "N avisos" que abre a lista; F = modo foco, só player); card do "em alta": números numa linha, permissão só se pendente/negada, ações extras no ⋯; editor: controles do trecho só no selecionado/hover; ao lado do player: transcrição do corte sincronizada
   (`/api/clipwords`, exata via `keeps` no results.json, senão aproximada) e checagem (QA, primeiros 3 s, final,
-  ritmo); zona segura do app do Shorts por cima do vídeo (Z); barra de revisão com "Aprovar e próximo" (A) e volume; publicar (P) também pula p/ o próximo pronto;
+  ritmo); zona segura do app do Shorts por cima do vídeo (Z); barra de revisão numa linha só (↑/↓, "Aprovar e próximo" (A), Ajustar trechos, ícones zona segura/apagar; volume = o do player, sincronizado; atalhos só no tooltip e no `?`; filtros zerados somem; busca só com > 8 cortes ou `/`; capa e quadros em blocos recolhíveis; passo produtos só em corte de produto); publicar (P) também pula p/ o próximo pronto;
   aprovar/publicar/apagar/descartar/tirar palavra-chave têm Desfazer no aviso (Ctrl+Z); ←/→ = ±5 s; seguir tocando
   ao trocar de corte; clicar palavra da transcrição ou gancho/final da checagem toca dali;
+  "⋯ Vídeo" → Gerar cortes de novo (`/api/shorts/regen`): output/<id> → lixeira (tipo source, com o
+  clips.json; Restaurar devolve e guarda o novo em `clips.regen.json`), clips.json → `clips.prev.json`,
+  roda o /shorts de novo (opção "momentos diferentes": o prompt manda ler clips.prev.json e não repetir);
   filtros/busca no topo da lista de cortes; tema claro/escuro (botão ◐: automático → escuro → claro; tokens em `base.css`); ações do vídeo no menu "⋯ Vídeo" (renderizar
   todos de novo, liberar source.mp4, excluir); gaveta "Tarefas" (G) com progresso/log/cancelar/tentar de novo;
   estados revisar/aprovado/publicado → `output/<id>/status.json` (migra `published.json`),
@@ -66,7 +69,11 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
   trecho), reordenar e tirar trechos, prévia da edição na ordem, começo/fim palavra a palavra, ouve no
   source.mp4 (`/source/<id>`), grava clips.json (backup `.bak`) e roda `render.py --only N`; corte volta a
   "revisar". Título/descrição/hashtags na aba Editar → `POST /api/meta` (clips.json). No editor, aba "Legenda": edita
-  palavras em words.json (backup `.bak`, opção "no vídeo todo"), incertas (p<0,5) destacadas.
+  palavras em words.json (backup `.bak`, opção "no vídeo todo"), incertas (p<0,5) destacadas. Aba "Trilha":
+  escolhe música (catálogo + `assets/music/meus/` enviadas pela galeria, `/api/music`, `/api/music/upload`,
+  `/music/<arq>`), ouvir, volume (`music_lufs` -40..-16, padrão -24) e a prévia da edição toca a trilha por
+  cima (volume aproximado); salvar troca a linha "Música: ..." da descrição pelo crédito da faixa nova
+  (faixa sua = sem crédito, sem aviso).
   Job shorts que bate no limite de uso do Claude (429, `resetsAt` no stream) fica "waiting" e roda
   de novo sozinho após o reset (persistido em `.jobs.json`); erro não vira `shorts_report.md`. Jobs shorts/render escrevem log em arquivo e são
   re-acompanhados após reinício. Avisos: toast + notificação do navegador + contador no título da aba.

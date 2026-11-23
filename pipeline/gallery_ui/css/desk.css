@@ -284,3 +284,60 @@ body:not([data-view=desk]) .desk{display:none}
 .cvdrop{display:block;border:2px dashed var(--line-2);border-radius:var(--r);padding:14px;text-align:center;font-size:13px;color:var(--ink-2);cursor:pointer}
 .cvdrop:hover,.cvdrop:focus,.cvdrop.over{border-color:var(--ink);color:var(--ink)}
 .capa a.pic{display:block;border-radius:4px;background:#000;aspect-ratio:9/16;overflow:hidden}
+
+/* ---------- limpeza (2026-11-23): menos ruído na mesa ----------
+   atalhos ficam no tooltip e no "?"; estado do corte = faixa na miniatura; contadores zerados somem */
+.desk .btn kbd,.panel .btn kbd{display:none}
+body[data-view=desk] .pend{display:none}
+.tool.icon{padding:6px 8px}
+.tool.icon b{font:700 12px/1 var(--display);font-stretch:85%;color:var(--ink-3)}
+.tool.icon b:empty{display:none}
+/* filtros: uma linha de abas de texto */
+.filters{display:flex;flex-wrap:wrap;gap:2px 4px;background:none;padding:0}
+.ctools .filters button{justify-content:flex-start;flex:0 0 auto}
+.filters button{padding:4px 8px;font-size:13px;border-radius:99px}
+.filters button b{font:600 12px/1 var(--text);color:var(--ink-3)}
+.filters button[aria-pressed=true]{background:var(--sunk);box-shadow:none}
+.filters button[aria-pressed=true] b{color:var(--ink)}
+.filters button.zero:not([aria-pressed=true]){display:none}
+.ctools{padding:12px 12px 8px;border-bottom:0}
+.search[hidden]{display:none}
+.clips .hd{padding:0 8px 6px}
+.crow .ft:empty{display:none}
+/* barra de revisão: uma linha; volume fica no player (nativo, sincronizado) */
+.rnav .vol{display:none}
+.rtools{gap:2px}
+.rtools #delBtn{margin-left:0}
+.rtools .ibtn{color:var(--ink-3)}
+.rtools .ibtn.del:hover:not(:disabled){color:var(--red);background:var(--red-bg);border-color:transparent}
+.rtools #safeBtn[aria-pressed=true]{background:var(--red-bg);color:var(--red);border-color:transparent}
+.rtools #trimBtn{margin-right:4px}
+@container stage (max-width:900px){.review{grid-template-columns:auto 1fr auto}.rtools{grid-column:auto;justify-content:flex-end}.rmain{justify-content:center}.rmain .btn.lg{min-width:0}}
+@container stage (max-width:560px){.review{grid-template-columns:auto 1fr}.rtools{grid-column:1/-1;justify-content:center}}
+/* painel */
+.phead{padding:14px 20px 10px;gap:6px}
+.step{padding:12px 0;border-bottom-color:color-mix(in srgb,var(--line) 60%,transparent)}
+.step h3{margin-bottom:6px}
+.under .linkbtn{font-size:13px;color:var(--ink-3)}
+.fold{border-top:1px solid var(--line);margin-top:8px}
+.fold:first-of-type{border-top:0;margin-top:0}
+.fold summary{list-style:none;cursor:pointer;display:flex;align-items:baseline;gap:8px;padding:8px 0;font-size:14px}
+.fold summary::-webkit-details-marker{display:none}
+.fold summary::before{content:"▸";color:var(--ink-3);font-size:12px;width:10px;transition:transform .15s}
+.fold[open] summary::before{transform:rotate(90deg)}
+.fold summary small{color:var(--ink-3);font-size:12px}
+.fold summary:hover b{text-decoration:underline}
+.fold .fbody{padding:2px 0 10px}
+.fold .cvbox{border-bottom:0;margin-bottom:0;padding-bottom:0}
+.cvmini{display:flex;gap:6px;margin-bottom:6px}
+.cvmini img{width:48px;aspect-ratio:9/16;object-fit:cover;border-radius:4px;display:block}
+/* avisos: uma linha que abre a lista */
+.warnd{font-size:13px;color:var(--amber-ink)}
+.warnd summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:6px;font-weight:700;background:var(--amber-bg);border-radius:99px;padding:3px 10px}
+.warnd summary::-webkit-details-marker{display:none}
+.warnd summary::before{content:"!";display:grid;place-items:center;width:15px;height:15px;border-radius:50%;background:var(--amber);color:var(--on-accent);font:800 10px/1 var(--display)}
+.warnd ul{margin:6px 0 0;padding-left:18px;color:var(--ink-2)}
+.psep{border:0;border-top:1px solid var(--line);margin:18px 0 14px}
+/* modo foco (F): só o player e a barra de revisão */
+body.focus .desk{grid-template-columns:minmax(0,1fr)}
+body.focus .desk>.clips,body.focus .desk>.panel{display:none}

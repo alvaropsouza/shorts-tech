@@ -110,3 +110,31 @@
   .edge .ctx{grid-column:1/-1;grid-row:2}
 }
 #capNext{margin:0 0 10px}
+
+/* aba Trilha */
+.mvol{display:grid;gap:6px;margin-bottom:14px}
+.mvol label{font-size:13px;color:var(--ink-2);display:flex;justify-content:space-between}
+.mvol input[type=range]{width:100%;accent-color:var(--ink)}
+.mhd{display:flex;align-items:center;justify-content:space-between;margin:4px 0 8px}
+.mhd label.btn{cursor:pointer}
+.mlist{display:grid;gap:4px;margin-bottom:10px}
+.mrow{display:grid;grid-template-columns:30px minmax(0,1fr);gap:8px;align-items:center;border:1px solid var(--line);border-radius:var(--r);padding:6px 8px;background:var(--surface)}
+.mrow.on{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.mrow .pick{border:0;background:none;text-align:left;padding:0;color:var(--ink);min-width:0}
+.mrow .pick b{display:block;font-size:14px}
+.mrow .pick small{display:block;color:var(--ink-3);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mrow .ibtn{width:28px;height:28px;font-size:12px}
+.mrow .tag{font-size:11px;color:var(--ink-3);border:1px solid var(--line-2);border-radius:3px;padding:0 4px;margin-left:4px;font-weight:400}
+.mgrp{font-size:12px;color:var(--ink-3);margin:8px 0 2px;text-transform:uppercase;letter-spacing:.04em}
+
+/* ---------- limpeza (2026-11-23): controles do trecho aparecem no trecho selecionado ou sob o mouse ---------- */
+.scard .hd .ibtn,.scard .edge>.ibtn{opacity:0;transition:opacity .12s}
+.scard.sel .hd .ibtn,.scard:hover .hd .ibtn,.scard:focus-within .hd .ibtn,
+.scard.sel .edge>.ibtn,.scard:hover .edge>.ibtn,.scard:focus-within .edge>.ibtn{opacity:1}
+.scard .hd .ibtn:disabled{opacity:0!important}
+.scard:not(.sel){border-left-width:3px;background:none}
+.scard:not(.sel) .edge .lb{opacity:.7}
+@media (hover:none){.scard .hd .ibtn,.scard .edge>.ibtn{opacity:1}}
+.addseg{border:0;padding:8px;text-align:left;color:var(--ink-3);font-weight:600}
+.addseg:hover{background:var(--sunk)}
+.addseg.on{border:1px solid var(--blue)}

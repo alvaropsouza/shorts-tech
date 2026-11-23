@@ -1,6 +1,6 @@
 // Painel do corte: cabeçalho (avisos, permissão) + abas Publicar / Editar / Detalhes.
 import {$, $$, esc, nn, fmtTs, fmtDur, fmtBytes, api, toast, fail, copy, store, active} from './util.js';
-import {S, TITLE_MAX, STATE_LABEL, warnings, musicName, isDone, setDone, goalOf} from './state.js';
+import {S, P, curProf, TITLE_MAX, STATE_LABEL, warnings, musicName, isDone, setDone, goalOf} from './state.js';
 import {player} from './player.js';
 import {paintRow, counts, setStatus, rerenderOne, publishNext} from './desk.js';
 import {openEditor} from './editor.js';
@@ -8,9 +8,10 @@ import {openLog, kickPoll} from './tasks.js';
 
 const shopee = q => 'https://shopee.com.br/search?keyword=' + encodeURIComponent(q);
 const ml = q => 'https://lista.mercadolivre.com.br/' + encodeURIComponent(q.trim().replace(/\s+/g, '-'));
-const TABS = ['pub', 'edit', 'info'];
+const TABS = ['pub', 'edit'];
 
 export function setTab(t) {
+  if (t === 'info') t = 'edit';  // Detalhes agora fica dentro de Editar
   if (!TABS.includes(t)) return;
   S.tab = t; store.set('shorts-tab', t);
   $$('.panel .ptabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
@@ -29,15 +30,16 @@ function permNote(s) {
 export function renderPanel() {
   const c = S.cur;
   $$('.panel .ptabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
-  if (!c) { $('#phead').innerHTML = ''; $('#pbody').innerHTML = '<p class="empty-note">Escolha um corte na lista.</p>'; $('#infoDot').hidden = true; return; }
+  if (S.tab === 'info') S.tab = 'edit';
+  if (!c) { $('#phead').innerHTML = ''; $('#pbody').innerHTML = '<p class="empty-note">Escolha um corte na lista.</p>'; return; }
   const s = c.source, w = warnings(c), r = c.render;
   $('#phead').innerHTML = `
-    <div class="k"><span class="num">CORTE ${nn(c.id)} DE ${s.clips.length}</span><span class="pill ${c.status}">${STATE_LABEL[c.status]}</span><span>${fmtDur(c.duration)}</span>${c.score != null ? `<span>· score ${esc(c.score)}</span>` : ''}</div>
+    <div class="k"><span class="pill ${c.status}">${STATE_LABEL[c.status]}</span><span>${fmtDur(c.duration)}</span>${c.kind === 'produto' ? '<span>· produto</span>' : ''}</div>
     <h2>${esc(c.title)}</h2>
     ${permNote(s)}
     ${r && r.status === 'error' ? '<p class="note bad">A última renderização falhou. <button class="linkbtn" data-a="rlog">ver log</button> · <button class="linkbtn" data-a="rretry">tentar de novo</button></p>' : ''}
-    ${w.length ? `<div class="note warn"><b>${w.length > 1 ? w.length + ' avisos' : 'Aviso'}</b><ul>${w.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}`;
-  $('#infoDot').hidden = true;
+    ${w.length ? `<details class="warnd"${S.warnOpen ? ' open' : ''}><summary>${w.length > 1 ? w.length + ' avisos' : '1 aviso'}</summary><ul>${w.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}`;
+  const wd = $('#phead .warnd'); if (wd) wd.ontoggle = () => { S.warnOpen = wd.open; };
   renderBody();
 }
 
@@ -47,7 +49,7 @@ function renderBody(force = false) {
   if (!force && ae && body.contains(ae) && ae.dataset.e && S.bodyFor === c) { S.bodyDirty = true; return; }
   S.bodyFor = c; S.bodyDirty = false;
   if (!c) return;
-  body.innerHTML = S.tab === 'edit' ? editTab(c) : S.tab === 'info' ? infoTab(c) : pubTab(c);
+  body.innerHTML = S.tab === 'edit' ? editTab(c) + '<hr class="psep">' + infoTab(c) : pubTab(c);
 }
 
 /* ---------- Publicar ---------- */
@@ -55,26 +57,39 @@ function renderBody(force = false) {
 const COVER_STYLES = {
   manchete: {label: 'Manchete', hint: 'texto no topo, pessoa embaixo',
     person: 'Recorte a pessoa e coloque-a na metade de baixo, centralizada, do peito para cima, olhando para a câmera ou com expressão forte (surpresa, mão no queixo). Luz de contorno brilhante atrás dela para destacar do fundo.',
-    text: 'no terço de cima da imagem, em 2 ou 3 linhas centralizadas, letras muito grossas e condensadas (estilo Anton/Impact), caixa alta; as palavras principais em amarelo e as outras em branco, contorno preto grosso e sombra forte.'},
+    text: 'no terço de cima da imagem, em 2 ou 3 linhas centralizadas, letras muito grossas e condensadas (estilo Anton/Impact), caixa alta; as palavras principais em amarelo e as outras em branco, contorno preto grosso e sombra forte.',
+    textPal: 'no terço de cima da imagem, em 2 ou 3 linhas centralizadas, letras muito grossas e condensadas (estilo Anton/Impact), caixa alta; as palavras principais na cor de destaque da paleta do canal e as outras no tom mais claro da paleta, contorno escuro grosso e sombra forte.'},
   faixas: {label: 'Faixas', hint: 'pessoa em cima, cena embaixo',
     person: 'Use a pessoa no terço de cima, como no enquadramento da foto (peito para cima, cenário de podcast desfocado atrás). A cena ilustrada ocupa toda a metade de baixo.',
-    text: 'no meio da imagem, entre a pessoa e a cena, em 2 faixas retangulares levemente inclinadas, uma rosa-magenta e outra azul-ciano, com letras pretas muito grossas em caixa alta.'},
+    text: 'no meio da imagem, entre a pessoa e a cena, em 2 faixas retangulares levemente inclinadas, uma rosa-magenta e outra azul-ciano, com letras pretas muito grossas em caixa alta.',
+    textPal: 'no meio da imagem, entre a pessoa e a cena, em 2 faixas retangulares levemente inclinadas, cada uma numa das cores principais da paleta do canal, com letras muito grossas em caixa alta na cor que mais contrasta com a faixa.'},
 };
+// cores do canal (perfil dono do vídeo): escritas à mão no perfil, senão as tiradas da foto do canal
+function channelColors(c) {
+  const p = P.list.find(x => x.id === (c.source && c.source.theme)) || curProf();
+  if (!p) return '';
+  if (p.cover_colors) return p.cover_colors;
+  const pal = p.cover_palette || [], acc = pal.find(x => x.accent);
+  if (!pal.length) return '';
+  return pal.map(x => `${x.name} (${x.hex})`).join(', ') + (acc ? `; cor de destaque: ${acc.name} (${acc.hex})` : '');
+}
 const coverOf = c => {
   const cv = c.cover || {};
   const fbText = c.title.replace(/[#|].*$/, '').split(/\s+/).slice(0, 6).join(' ');
   return {text: cv.text || fbText.toUpperCase(), scene: cv.scene || '', style: COVER_STYLES[cv.style] ? cv.style : 'manchete', auto: !cv.text};
 };
 export function coverPrompt(c) {
-  const cv = coverOf(c), st = COVER_STYLES[cv.style];
+  const cv = coverOf(c), st = COVER_STYLES[cv.style], pal = channelColors(c);
   const scene = cv.scene || `uma cena que mostre de forma visual e dramática o assunto deste vídeo: "${c.title}". ${(c.description || '').split(/[.!?\n]/)[0]}`;
   return `Crie uma capa vertical 9:16 (1080×1920 px) para um YouTube Short, no estilo das capas de podcasts brasileiros que viralizam.
-
+${pal ? `
+PALETA DO CANAL (obrigatória em toda a capa: texto, luz, cena e contornos; não use cores fora dela, como amarelo, rosa ou azul-ciano, a não ser que estejam na lista): ${pal}.
+` : ''}
 PESSOA: use a foto anexada. Mantenha o rosto, o cabelo, os óculos e a roupa exatamente iguais (não mude a identidade nem a idade). ${st.person}
 
-CENA DE FUNDO: ${scene}. Ilustração digital hiper-realista e cinematográfica, cores muito saturadas, contraste alto, iluminação dramática, muitos detalhes.
+CENA DE FUNDO: ${scene}. Ilustração digital hiper-realista e cinematográfica, ${pal ? 'nas cores da paleta do canal' : 'cores muito saturadas'}, contraste alto, iluminação dramática, muitos detalhes.
 
-TEXTO: escreva exatamente "${cv.text}" (português do Brasil, sem erros de ortografia, sem trocar nem acrescentar palavras), ${st.text}
+TEXTO: escreva exatamente "${cv.text}" (português do Brasil, sem erros de ortografia, sem trocar nem acrescentar palavras), ${pal ? st.textPal : st.text}
 
 REGRAS: nenhum outro texto, logo ou marca d'água; deixe livres os 15% de baixo e a faixa estreita da direita (botões do app); o assunto tem que ser entendido em 1 segundo numa tela de celular pequena.`;
 }
@@ -82,7 +97,7 @@ function coverBox(c) {
   const cv = coverOf(c), mine = c.covers || [], face = (c.thumbs || [])[0];
   const base = esc(c.file.replace(/\.mp4$/i, ''));
   return `<div class="cvbox">
-    <div class="cvhead"><b>Capa com IA</b><small>feita no ChatGPT</small><span class="spacer"></span><button class="linkbtn" data-a="cvsuggest" title="O Claude lê a fala do corte e escreve texto, cena e estilo de novo (uns 30 s)">${cv.auto ? 'Sugerir com o Claude' : 'Sugerir de novo'}</button></div>
+    <div class="cvhead"><span class="spacer"></span><button class="linkbtn" data-a="cvsuggest" title="O Claude lê a fala do corte e escreve texto, cena e estilo de novo (uns 30 s)">${cv.auto ? 'Sugerir com o Claude' : 'Sugerir de novo'}</button></div>
     <label class="f" for="cvText">Texto da capa <small class="savenote" data-n="cover-text">${cv.auto ? 'sugerido pelo título: encurte' : '2–5 palavras'}</small></label>
     <input class="field" id="cvText" data-e="cover-text" value="${esc(cv.text)}" maxlength="80">
     <label class="f" for="cvScene">Cena de fundo <small class="savenote" data-n="cover-scene">${cv.scene ? '' : 'vazio = o ChatGPT imagina pelo título'}</small></label>
@@ -109,9 +124,18 @@ async function coverSend(c, file) {
     c.covers = r.covers; done(c, 'capa'); renderBody(true); toast('Capa salva');
   } catch (e) { fail('Não deu para salvar a capa', e); }
 }
+// capa: dois blocos recolhíveis (abertos/fechados ficam lembrados enquanto a página está aberta)
+const FOLD = {};
+const fold = (k, title, sub, body, open0 = false) => `<details class="fold" data-fold="${k}"${(FOLD[k] ?? open0) ? ' open' : ''}>
+  <summary><b>${title}</b><small>${sub}</small></summary><div class="fbody">${body}</div></details>`;
 function capas(c) {
-  return coverBox(c) + '<div class="cvhead"><b>Quadros do vídeo</b><small>foto do rosto para o ChatGPT</small></div>' + frames(c);
+  const n = (c.covers || []).length, th = (c.thumbs || []).length;
+  const pics = (c.covers || []).slice(-3).map(m => `<img src="${m.url}" alt="" loading="lazy">`).join('');
+  return (pics ? `<div class="cvmini">${pics}</div>` : '')
+    + fold('cover', 'Capa com IA', n ? `${n} feita${n > 1 ? 's' : ''}` : 'feita no ChatGPT', coverBox(c))
+    + fold('frames', 'Quadros do vídeo', th ? `${th} sugestões · foto do rosto` : c.source.thumbs_busy ? 'escolhendo…' : 'nenhum ainda', frames(c));
 }
+document.addEventListener('toggle', e => { const d = e.target; if (d.dataset && d.dataset.fold) FOLD[d.dataset.fold] = d.open; }, true);
 function frames(c) {
   const th = c.thumbs || [];
   if (!th.length) return c.source.thumbs_busy
@@ -128,25 +152,26 @@ function frames(c) {
 
 function pubTab(c) {
   const len = c.title.length, prods = c.products || [];
-  const credit = c.music ? /m[úu]sica:/i.test(c.description) : null;
-  const step = (id, n, title, body, done, side = '') => `<li class="step${done ? ' done' : ''}"><span class="n" aria-hidden="true"><span>${n}</span></span><div><h3>${title}${done ? '<span class="sr"> (feito)</span>' : ''}${side}</h3>${body}</div></li>`;
+  const credit = c.music && c.music_credit ? /m[úu]sica:/i.test(c.description) : null;
+  let k = 0;  // numeração contínua: passo que não se aplica (produtos num corte de conteúdo) some
+  const step = (id, _n, title, body, done, side = '') => `<li class="step${done ? ' done' : ''}"><span class="n" aria-hidden="true"><span>${++k}</span></span><div><h3>${title}${done ? '<span class="sr"> (feito)</span>' : ''}${side}</h3>${body}</div></li>`;
   return `<ol class="steps">
-    ${step('dl', 1, 'Baixar o vídeo', `<div class="btns"><button class="btn" data-a="dl">Baixar mp4<kbd>B</kbd></button><span class="hint" style="margin:0">${fmtBytes(c.bytes)}</span></div>`, isDone(c, 'dl'))}
+    ${step('dl', 1, 'Baixar o vídeo', `<div class="btns"><button class="btn" data-a="dl" title="Baixar mp4 (B)">Baixar mp4</button><span class="hint" style="margin:0">${fmtBytes(c.bytes)}</span></div>`, isDone(c, 'dl'))}
     ${step('title', 2, 'Colar o título', `<div class="readbox title">${esc(c.title)}</div>
-      <div class="under"><button class="linkbtn" data-a="gotoedit">editar</button><button class="btn" data-a="title">Copiar título<kbd>T</kbd></button></div>
+      <div class="under"><span></span><button class="btn" data-a="title" title="Copiar título (T)">Copiar título</button></div>
       ${len > TITLE_MAX ? `<p class="hint bad">O YouTube corta depois de ${TITLE_MAX} caracteres. Encurte na aba Editar.</p>` : ''}`,
       isDone(c, 'title'), `<small class="chars${len > TITLE_MAX ? ' over' : ''}">${len}/${TITLE_MAX}</small>`)}
     ${step('desc', 3, 'Colar a descrição', `<div class="readbox desc${S.descOpen ? ' open' : ''}" data-a="descmore" title="${S.descOpen ? 'Recolher' : 'Ver a descrição inteira'}">${esc(c.description)}${c.hashtags.length ? `<span class="tags">${esc(c.hashtags.join(' '))}</span>` : ''}</div>
-      <div class="under"><span class="btns"><button class="linkbtn" data-a="descmore">${S.descOpen ? 'recolher' : 'ver tudo'}</button><button class="linkbtn" data-a="gotoedit">editar</button></span><span class="btns"><button class="btn ghost" data-a="tags">Só hashtags</button><button class="btn" data-a="desc">Copiar descrição<kbd>D</kbd></button></span></div>
-      ${credit === false ? `<p class="hint bad">Falta o crédito da música “${esc(musicName(c.music))}” (licença CC BY). Cole na descrição pela aba Editar.</p>` : credit ? '<p class="hint good">Crédito da música incluído.</p>' : ''}`, isDone(c, 'desc'))}
+      <div class="under"><button class="linkbtn" data-a="tags">copiar só hashtags</button><button class="btn" data-a="desc" title="Copiar descrição (D)">Copiar descrição</button></div>
+      ${credit === false ? `<p class="hint bad">Falta o crédito da música “${esc(musicName(c.music))}” (licença CC BY). Cole na descrição pela aba Editar.</p>` : ''}`, isDone(c, 'desc'))}
     ${step('capa', 4, 'Escolher a capa', capas(c), isDone(c, 'capa'))}
-    ${step('prod', 5, 'Marcar produtos', prods.length ? prods.map((p, i) => `<div class="prod"><b>${esc(p.name)}</b>${p.why ? `<div class="w">${esc(p.why)}</div>` : ''}
+    ${!prods.length && c.kind !== 'produto' ? '' : step('prod', 5, 'Marcar produtos', prods.length ? prods.map((p, i) => `<div class="prod"><b>${esc(p.name)}</b>${p.why ? `<div class="w">${esc(p.why)}</div>` : ''}
         <div class="btns"><a class="btn ghost sm" href="${shopee(p.search || p.name)}" target="_blank" rel="noopener" data-a="prodlink">Shopee ↗</a><a class="btn ghost sm" href="${ml(p.search || p.name)}" target="_blank" rel="noopener" data-a="prodlink">Mercado Livre ↗</a><button class="linkbtn" data-a="term" data-i="${i}">Copiar termo</button></div></div>`).join('')
       : c.kind === 'produto' ? `<p class="hint bad">Corte de produto sem produto listado. Adicione em work/${esc(c.source.id)}/clips.json (products).</p>`
-      : '<p class="hint">Corte de conteúdo, sem produtos para marcar.</p>', (!prods.length && c.kind !== 'produto') || isDone(c, 'prod'))}
+      : '', isDone(c, 'prod'))}
     ${step('pub', 6, 'Marcar publicado', c.status === 'publicado'
       ? '<div class="btns"><span class="pill publicado">Publicado</span><button class="btn quiet sm" data-a="unpub">Voltar para aprovado</button></div>'
-      : '<button class="btn go" data-a="pub">Marcar publicado<kbd>P</kbd></button>', c.status === 'publicado')}
+      : '<button class="btn go" data-a="pub" title="Marcar publicado (P)">Marcar publicado</button>', c.status === 'publicado')}
   </ol>`;
 }
 
@@ -165,8 +190,6 @@ function editTab(c) {
       <button data-a="kind" data-k="conteudo" aria-pressed="${c.kind !== 'produto'}">Conteúdo</button><button data-a="kind" data-k="produto" aria-pressed="${c.kind === 'produto'}">Produto</button>
     </div>
     <p class="savenote" data-n="title" style="margin-top:12px"></p>
-    <div class="callout"><p><b>Trechos e legenda</b>Mover começo e fim, reordenar, tirar trechos, corrigir palavras da legenda.</p>
-      <button class="btn ghost" data-a="trim"${active(c.render) || !(c.segments || []).length ? ' disabled' : ''}>Abrir editor<kbd>E</kbd></button></div>
   </div>`;
 }
 
@@ -244,8 +267,7 @@ function infoTab(c) {
     ${segs.length ? `<p class="dsec">Montagem: ${segs.length} ${segs.length > 1 ? 'trechos' : 'trecho'} na ordem da edição</p>
       <div class="segbar">${segs.map(([a, b]) => `<i style="flex:${(b - a) / tot}"></i>`).join('')}</div>
       <ul class="seglist">${segs.map(([a, b], i) => `<li><span>${i + 1}.</span><span>${fmtTs(a)} – ${fmtTs(b)}</span><span class="muted">${(b - a).toFixed(1)} s</span></li>`).join('')}</ul>` : ''}
-    <p class="dsec">Ações</p>
-    <div class="btns"><button class="btn ghost sm" data-a="trim"${active(c.render) || !segs.length ? ' disabled' : ''}>Abrir editor de trechos</button>
+    <div class="btns"><button class="btn ghost sm" data-a="trim"${active(c.render) || !segs.length ? ' disabled' : ''}>Ajustar trechos, legenda e trilha</button>
       <button class="btn ghost sm" data-a="rerender"${active(c.render) || !s.source_bytes ? ' disabled' : ''} title="${s.source_bytes ? 'Renderiza só este corte com o pipeline atual' : 'O vídeo baixado foi apagado'}">Renderizar de novo</button></div>`;
 }
 

@@ -218,7 +218,9 @@ Loudness em duas passadas (-14 LUFS, ganho linear).
 Opções: `--max-gap 0.35` (silêncio máximo mantido; menor = mais frenético),
 `--punch 1.12` (zoom alternado nos jump cuts, mais frequente em 15–40 s; `1` desliga; trecho
 parado > 4,5 s ganha aproxima/afasta lento sozinho — `results.json` → `static_max_s`, `push_ins`), `--upper` (legenda caixa alta),
-`--caption-y 1340`, `--no-captions`. Rode em background se forem muitos cortes.
+`--caption-y 1340`, `--no-captions`. Cada corte leva ~2–3 min: com muitos cortes, rode um por
+vez (`--only N`, timeout 600000) em primeiro plano. Chamado pela galeria (sem usuário), nunca em
+background: a sessão encerra antes do render e os cortes ficam pela metade.
 No fim o render escolhe 3 quadros de capa por corte (`pipeline/thumbs.py`: rosto nítido,
 frontal, olhos abertos) → `output/<id>/capas/` + `thumbs.json`; `--no-thumbs` desliga.
 Esses quadros servem de foto do rosto para a capa do ChatGPT (`cover`); a imagem pronta volta

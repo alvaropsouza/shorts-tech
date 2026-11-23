@@ -30,6 +30,9 @@ export async function openEditor(c) {
     return {id: ++uid, a0: a, b0: b, si, ei, si0: si, ei0: ei};
   });
   T.order0 = T.segs.map(g => g.id).join(',');
+  T.mus = T.mus0 = d.music || null; T.def = d.music_default ?? -24;
+  T.lufs = T.lufs0 = d.music_lufs ?? T.def;
+  loadTracks();
   T.lo = Math.min(W[0].s, ...T.segs.map(segA)) - 0.5;
   T.hi = Math.max(W[W.length - 1].e, ...T.segs.map(segB)) + 0.5;
   $('#capAll').checked = false;
@@ -50,11 +53,12 @@ export async function openEditor(c) {
 // editor por cima: mesa e barra do topo ficam inertes (Tab não sai do editor, leitor de tela não lê o que está atrás)
 function behind(on) { for (const el of [$('.desk'), $('.bar')]) el.inert = on; }
 
+const musDirty = () => T.mus !== T.mus0 || (T.mus && T.lufs !== T.lufs0);
 const dirty = () => Object.keys(T.fix).length > 0 || T.segs.map(g => g.id).join(',') !== T.order0
-  || T.segs.some(g => g.si !== g.si0 || g.ei !== g.ei0);
+  || T.segs.some(g => g.si !== g.si0 || g.ei !== g.ei0) || musDirty();
 
 export async function closeEditor(ask = true) {
-  if (ask && dirty() && !(await confirmBox({title: 'Descartar as mudanças?', body: 'Os trechos e as correções de legenda deste corte voltam como estavam.', ok: 'Descartar'}))) return;
+  if (ask && dirty() && !(await confirmBox({title: 'Descartar as mudanças?', body: 'Os trechos, as correções de legenda e a trilha deste corte voltam como estavam.', ok: 'Descartar'}))) return;
   stopPlay(); closeMenu();
   ed.hidden = true; behind(false);
   if (UI.view === 'desk') $('#trimBtn').focus();  // volta para onde estava
@@ -72,7 +76,7 @@ function overlaps() {
 }
 
 /* ---------- desenho ---------- */
-function renderAll() { renderSum(); renderTimeline(); renderWords(); renderSegs(); renderCaps(); }
+function renderAll() { renderSum(); renderTimeline(); renderWords(); renderSegs(); renderCaps(); renderMus(); }
 
 function renderSum() {
   const c = T.c, tot = T.segs.reduce((n, g) => n + segB(g) - segA(g), 0), est = tot * 0.92;
@@ -83,7 +87,7 @@ function renderSum() {
     ${dirty() ? '<button class="linkbtn" id="eReset">desfazer tudo</button>' : ''}`;
   const d = dirty();
   $('#eSave').disabled = ov || !T.segs.length || !d;  // sem mudança não há o que renderizar
-  $('#eSave').title = !d ? 'Nada mudou ainda: mova trechos ou corrija a legenda' : ov ? 'Dois trechos se sobrepõem' : 'Grava os trechos e a legenda e renderiza o corte de novo';
+  $('#eSave').title = !d ? 'Nada mudou ainda: mova trechos, corrija a legenda ou troque a trilha' : ov ? 'Dois trechos se sobrepõem' : 'Grava trechos, legenda e trilha e renderiza o corte de novo';
   $('#eSegN').textContent = T.segs.length;
 }
 
@@ -192,7 +196,7 @@ function renderSegs() {
         <span class="ctx"><span class="in">…${wtxt(eb)}</span><span class="cut">|</span><span class="out">${wtxt(ea)}${ea.length ? '…' : ''}</span></span>
         <button class="ibtn" data-t="le" title="Ouvir o fim até o corte">▶</button></div>
     </div>`;
-  }).join('') + `<button class="addseg${T.pending != null ? ' on' : ''}" id="eAdd">${T.pending != null ? 'Clique na palavra onde o trecho termina… (Esc cancela)' : '+ Novo trecho: clique em “Novo trecho daqui” numa palavra da transcrição'}</button>`;
+  }).join('') + `<button class="addseg${T.pending != null ? ' on' : ''}" id="eAdd" title="Clique numa palavra da transcrição e escolha “Novo trecho daqui”">${T.pending != null ? 'Clique na palavra onde o trecho termina… (Esc cancela)' : '+ Novo trecho'}</button>`;
 }
 
 function renderCaps() {
@@ -215,7 +219,7 @@ function renderCaps() {
 function setTab(t) {
   T.tab = t;
   $$('.eright .ptabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.et === t)));
-  $('#eSegs').hidden = t !== 'segs'; $('#eCaps').hidden = t !== 'caps';
+  $('#eSegs').hidden = t !== 'segs'; $('#eCaps').hidden = t !== 'caps'; $('#eMus').hidden = t !== 'mus';
 }
 $$('.eright .ptabs button').forEach(b => b.onclick = () => setTab(b.dataset.et));
 
@@ -233,13 +237,14 @@ function listen(t0, t1) {
   T.preview = null; setPreviewBtn();
   T.stopAt = t1; vid.currentTime = Math.max(0, t0); vid.play().catch(() => {});
 }
-function stopPlay() { vid.pause(); T.stopAt = null; T.preview = null; setPreviewBtn(); }
+function stopPlay() { vid.pause(); T.stopAt = null; T.preview = null; setPreviewBtn(); musStop(); }
 function setPreviewBtn() { $('#ePlayAll').textContent = T.preview ? '■ Parar a prévia' : '▶ Prévia da edição'; }
 export function togglePreview() {
   if (vid.hidden) return;
   if (T.preview) return stopPlay();
   T.preview = {k: 0}; T.stopAt = null; setPreviewBtn();
   selectSeg(0); vid.currentTime = segA(T.segs[0]); vid.play().catch(() => {});
+  musPlay(T.mus, true);
 }
 function tick() {
   const t = vid.currentTime;
@@ -257,7 +262,8 @@ function tick() {
 }
 vid.addEventListener('play', () => requestAnimationFrame(tick));
 vid.addEventListener('seeked', movePlayhead);
-vid.addEventListener('pause', () => { if (T.preview && !vid.seeking) { T.preview = null; setPreviewBtn(); } });
+vid.addEventListener('pause', () => { if (T.preview && !vid.seeking) { T.preview = null; setPreviewBtn(); musStop(); } });
+vid.addEventListener('volumechange', musGain);
 $('#ePlayAll').onclick = togglePreview;
 $('#ePlaySel').onclick = () => { const g = T.segs[T.sel]; if (g) listen(segA(g), segB(g)); };
 
@@ -317,7 +323,7 @@ $('#eFoot').addEventListener('click', e => {
   T.segs = T.order0.split(',').map(id => byId.get(+id)).filter(Boolean);
   if (T.segs.length !== T.order0.split(',').length) return closeEditor(false).then(() => openEditor(T.c));
   for (const g of T.segs) { g.si = g.si0; g.ei = g.ei0; }
-  T.fix = {}; changed(0); toast('Voltou como estava');
+  T.fix = {}; T.mus = T.mus0; T.lufs = T.lufs0; musStop(); changed(0); toast('Voltou como estava');
 });
 
 /* ---------- legenda ---------- */
@@ -357,10 +363,86 @@ $('#eSave').onclick = () => {
   const segs = T.segs.map(g => [segA(g), segB(g)]);
   const fixes = Object.entries(T.fix).map(([k, w]) => ({i: T.words[k].i, w}));
   const fixAll = $('#capAll').checked;
+  const body = {source: c.source.id, clip: c.id, segments: segs, fixes, fix_all: fixAll};
+  const musChanged = T.mus !== T.mus0, tr = trackOf(T.mus);
+  if (musChanged) body.music = T.mus || '';
+  if (T.lufs !== T.lufs0) body.music_lufs = T.lufs;
   closeEditor(false);
-  startRender(c, () => api('/api/trim', {source: c.source.id, clip: c.id, segments: segs, fixes, fix_all: fixAll}),
-    () => { c.segments = segs; c.status = 'revisar'; });
+  startRender(c, () => api('/api/trim', body), () => {
+    c.segments = segs; c.status = 'revisar';
+    if (musChanged) { c.music = T.mus; c.music_credit = !!tr?.credit; c.description = withCredit(c.description, tr?.credit); }
+  });
 };
+
+/* ---------- trilha: escolher, ouvir, volume, enviar ---------- */
+const mus = new Audio(); mus.loop = true; mus.preload = 'none';
+let TRACKS = null;
+for (const ev of ['play', 'pause']) mus.addEventListener(ev, () => { if (TRACKS && !ed.hidden) renderMus(); });
+const trackOf = m => (TRACKS || []).find(t => t.music === m);
+const withCredit = (desc, credit) => {  // = gallery._set_music_credit
+  const t = String(desc || '').split('\n').filter(l => !/^\s*m[úu]sica:/i.test(l)).join('\n').trimEnd();
+  return credit ? (t + '\n\n' + credit).trim() : t;
+};
+async function loadTracks(force) {
+  if (TRACKS && !force) return renderMus();
+  try { TRACKS = (await api('/api/music')).tracks; } catch (e) { TRACKS = []; fail('Não deu para listar as músicas', e); }
+  renderMus();
+}
+// prévia aproximada: a trilha sai ~16 dB abaixo da voz no padrão (-24 LUFS); cada dB do controle = 1 dB aqui
+function musGain() {
+  const v = vid.muted ? 0 : vid.volume;  // segue o volume do vídeo
+  mus.volume = Math.max(0, Math.min(1, mus.dataset.solo ? v * 0.6 : v * Math.pow(10, (T.lufs + 7.5) / 20)));
+}
+function musPlay(m, withVideo) {
+  const t = trackOf(m);
+  if (!t) return musStop();
+  if (mus.dataset.m !== m) { mus.src = t.url; mus.dataset.m = m; }
+  if (withVideo) delete mus.dataset.solo; else mus.dataset.solo = '1';
+  mus.currentTime = 0; musGain(); mus.play().catch(() => {});
+  renderMus();
+}
+function musStop() { mus.pause(); delete mus.dataset.solo; if (TRACKS) renderMus(); }
+const volLabel = () => {
+  const d = Math.round(T.lufs - T.def);
+  return d === 0 ? 'padrão' : `${d > 0 ? '+' : ''}${d} dB · ${d <= -8 ? 'bem baixa' : d < 0 ? 'mais baixa' : d >= 5 ? 'bem alta' : 'mais alta'}`;
+};
+function renderMus() {
+  $('#eMusN').textContent = T.mus ? '♪' : '';
+  $('#musVol').value = T.lufs; $('#musVolT').textContent = volLabel();
+  $('#musVol').disabled = !T.mus;
+  if (!TRACKS) { $('#musList').innerHTML = '<p class="meta-sub">Carregando…</p>'; return; }
+  const playing = !mus.paused && mus.dataset.m;
+  const row = t => `<div class="mrow${T.mus === t.music ? ' on' : ''}">
+      <button class="ibtn" data-ml="${esc(t.music)}" title="${playing === t.music ? 'Parar' : 'Ouvir a música'}" aria-label="Ouvir ${esc(t.title)}">${playing === t.music ? '■' : '▶'}</button>
+      <button class="pick" data-mp="${esc(t.music)}" aria-pressed="${T.mus === t.music}"><b>${esc(t.title)}${t.mine ? '<span class="tag">sua</span>' : ''}</b>
+      <small>${esc([t.mood, t.use].filter(Boolean).join(' · ') || (t.credit ? '' : 'sem crédito na descrição'))}</small></button></div>`;
+  const mine = TRACKS.filter(t => t.mine), cat = TRACKS.filter(t => !t.mine);
+  $('#musList').innerHTML = `<div class="mrow${!T.mus ? ' on' : ''}"><span></span><button class="pick" data-mp="" aria-pressed="${!T.mus}"><b>Sem música</b><small>só a voz</small></button></div>`
+    + (mine.length ? '<div class="mgrp">Suas músicas</div>' + mine.map(row).join('') : '')
+    + '<div class="mgrp">Catálogo</div>' + cat.map(row).join('');
+}
+$('#musList').addEventListener('click', e => {
+  const l = e.target.closest('[data-ml]'), p = e.target.closest('[data-mp]');
+  if (l) { const m = l.dataset.ml; if (!mus.paused && mus.dataset.m === m) musStop(); else { if (T.preview) stopPlay(); musPlay(m, false); } return; }
+  if (p) {
+    T.mus = p.dataset.mp || null;
+    if (T.preview && T.mus) musPlay(T.mus, true); else if (T.preview || mus.dataset.solo) musStop();
+    renderMus(); renderSum();
+  }
+});
+$('#musVol').addEventListener('input', e => { T.lufs = +e.target.value; musGain(); $('#musVolT').textContent = volLabel(); renderSum(); });
+$('#musFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  if (f.size > 40 * 1024 * 1024) return toast('Arquivo grande demais (máx. 40 MB)', {error: true});
+  const data = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(f); });
+  toast('Enviando música…');
+  try {
+    const r = await api('/api/music/upload', {name: f.name, data});
+    TRACKS = r.tracks; T.mus = r.music; renderMus(); renderSum();
+    toast(`Música “${trackOf(r.music)?.title || r.music}” enviada e escolhida`);
+  } catch (err) { fail('Não deu para enviar a música', err); }
+});
 
 /* ---------- teclado (chamado por keys.js quando o editor está aberto) ---------- */
 export function editorKey(e) {

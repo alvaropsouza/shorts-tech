@@ -5,7 +5,7 @@ export const TITLE_MAX = 60;
 export const STATE_LABEL = {revisar: 'A revisar', aprovado: 'Aprovado', publicado: 'Publicado'};
 
 // S: cortes (GET /api/shorts). data = fontes com .clips; list = todos os cortes com .source
-export const S = {data: [], list: [], cur: null, filter: '', q: '', src: null, tab: store.get('shorts-tab', 'pub')};
+export const S = {data: [], list: [], cur: null, filter: '', q: '', src: null, tab: store.get('shorts-tab', 'pub') === 'pub' ? 'pub' : 'edit'};
 // D: descobrir (GET /api/discover) + filtros salvos
 export const D = {data: null, f: {hideCut: false, onlyOk: false, product: false, showHidden: false, ...store.get('shorts-disc-f', {})},
   timer: null, keepRun: false};
@@ -21,7 +21,7 @@ export const oldAudio = s => s.clips.filter(c => c.old_audio).length;
 export function warnings(c) {
   const w = [...(c.qa || [])];
   if (c.title.length > TITLE_MAX) w.push(`Título com ${c.title.length} caracteres (o YouTube corta acima de ${TITLE_MAX})`);
-  if (c.music && !/m[úu]sica:/i.test(c.description)) w.push('Falta o crédito da música na descrição');
+  if (c.music && c.music_credit && !/m[úu]sica:/i.test(c.description)) w.push('Falta o crédito da música na descrição');
   return w;
 }
 

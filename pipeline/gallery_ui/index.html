@@ -27,7 +27,7 @@
   <span class="spacer"></span>
   <span class="pend" id="pend" hidden></span>
   <button class="tool" id="tasksBtn" aria-controls="tasks" aria-expanded="false" title="Tarefas em segundo plano (preparo, cortes, render, capas)">Tarefas <span id="tasksBadge" hidden></span></button>
-  <button class="tool" id="trashBtn" title="Cortes e vídeos apagados: restaurar ou esvaziar para liberar espaço">Lixeira <b id="nTrash"></b></button>
+  <button class="tool icon" id="trashBtn" aria-label="Lixeira" title="Lixeira: cortes e vídeos apagados (restaurar ou esvaziar)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><b id="nTrash"></b></button>
   <button class="ibtn" id="themeBtn" aria-label="Tema da tela" title="Tema: automático"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></button>
   <button class="ibtn" id="helpBtn" aria-label="Atalhos de teclado (?)" title="Atalhos (?)">?</button>
   <button class="btn ghost sm deskonly" id="vmenuBtn" aria-haspopup="menu" aria-expanded="false">⋯ Vídeo</button>
@@ -77,9 +77,9 @@
       </div>
       <div class="rmain" id="rmain" role="group" aria-label="Estado do corte"></div>
       <div class="rtools">
-        <button class="btn ghost" id="safeBtn" aria-pressed="false" title="Mostra onde os botões e o título do app do Shorts cobrem o vídeo (Z)">Zona segura<kbd>Z</kbd></button>
-        <button class="btn ghost" id="trimBtn" title="Mover começo e fim dos trechos, reordenar, corrigir legenda (E)">Ajustar trechos<kbd>E</kbd></button>
-        <button class="btn danger-ghost" id="delBtn" title="Apagar corte (Delete)">Apagar</button>
+        <button class="btn ghost" id="trimBtn" title="Mover começo e fim dos trechos, reordenar, corrigir legenda, trilha (E)">Ajustar trechos</button>
+        <button class="ibtn" id="safeBtn" aria-pressed="false" aria-label="Zona segura (Z)" title="Zona segura: onde os botões e o título do app do Shorts cobrem o vídeo (Z)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 6h12M15 9v8M6 17h9" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+        <button class="ibtn del" id="delBtn" aria-label="Apagar corte (Delete)" title="Apagar corte (Delete)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
       </div>
     </div>
   </section>
@@ -88,7 +88,6 @@
     <div class="ptabs" role="tablist" aria-label="Painel do corte">
       <button role="tab" data-tab="pub" aria-selected="true">Publicar</button>
       <button role="tab" data-tab="edit" aria-selected="false">Editar</button>
-      <button role="tab" data-tab="info" aria-selected="false">Detalhes <span class="dot" id="infoDot" hidden></span></button>
     </div>
     <div class="pbody" id="pbody" role="tabpanel"></div>
   </aside>
@@ -137,7 +136,6 @@
     <button class="chip" data-df="product" aria-pressed="false">Com produto</button>
     <button class="chip" data-df="showHidden" aria-pressed="false">Mostrar descartados</button>
     <span class="fcount" id="dFcount" role="status" hidden></span>
-    <span class="legend"><b>/dia</b> = views por dia · <b>3×</b> = 3 vezes as views de um vídeo normal do canal</span>
   </div>
   <div class="dgrid" id="dGrid"><div class="vcard skel" aria-hidden="true"><span class="vthumb th"></span><div class="vbody"><i class="w1"></i><i class="w2"></i><i class="w3"></i></div></div><div class="vcard skel" aria-hidden="true"><span class="vthumb th"></span><div class="vbody"><i class="w1"></i><i class="w2"></i><i class="w3"></i></div></div><div class="vcard skel" aria-hidden="true"><span class="vthumb th"></span><div class="vbody"><i class="w1"></i><i class="w2"></i><i class="w3"></i></div></div><div class="vcard skel" aria-hidden="true"><span class="vthumb th"></span><div class="vbody"><i class="w1"></i><i class="w2"></i><i class="w3"></i></div></div></div>
   </section>
@@ -148,7 +146,7 @@
   <header class="ebar">
     <div class="tt"><b id="eTitle">Ajustar corte</b><span id="eSub"></span></div>
     <div class="esum" id="eSum"></div>
-    <button class="btn ghost" id="eCancel">Cancelar <kbd>Esc</kbd></button>
+    <button class="btn ghost" id="eCancel" title="Cancelar (Esc)">Cancelar</button>
     <button class="btn go" id="eSave">Salvar e renderizar</button>
   </header>
   <div class="ebody">
@@ -169,6 +167,7 @@
       <div class="ptabs" role="tablist" aria-label="Editor">
         <button role="tab" data-et="segs" aria-selected="true">Trechos <span class="muted" id="eSegN"></span></button>
         <button role="tab" data-et="caps" aria-selected="false">Legenda <span class="muted" id="eCapN"></span></button>
+        <button role="tab" data-et="mus" aria-selected="false">Trilha <span class="muted" id="eMusN"></span></button>
       </div>
       <div class="epane" id="eSegs"></div>
       <div class="epane" id="eCaps" hidden>
@@ -176,6 +175,18 @@
         <button class="btn ghost sm" id="capNext" hidden title="Abre a próxima palavra incerta para corrigir e toca o trecho dela">Conferir próxima em dúvida →</button>
         <div id="capWords" class="capw"></div>
         <label class="capall"><input type="checkbox" id="capAll"> trocar a mesma palavra no vídeo todo (os outros cortes pegam quando forem renderizados de novo)</label>
+      </div>
+      <div class="epane" id="eMus" hidden>
+        <div class="mvol">
+          <label for="musVol">Volume da música <b id="musVolT"></b></label>
+          <input type="range" id="musVol" min="-40" max="-16" step="1">
+          <p class="meta-sub">A música já abaixa sozinha quando alguém fala. A <b>Prévia da edição</b> toca com ela por cima (volume aproximado: o vídeo renderizado é o que vale).</p>
+        </div>
+        <div class="mhd"><b>Música</b>
+          <label class="btn ghost sm" title="MP3, WAV, M4A ou OGG (máx. 40 MB). Vai para assets/music/meus">+ Enviar música<input type="file" id="musFile" accept="audio/*" hidden></label>
+        </div>
+        <div id="musList" class="mlist"></div>
+        <p class="meta-sub">Use só música livre de direitos: música famosa cai no Content ID e o corte perde a monetização. As do catálogo (Kevin MacLeod, CC BY) pedem crédito: ele entra e sai da descrição sozinho.</p>
       </div>
       <div class="efoot" id="eFoot"></div>
     </aside>
@@ -235,6 +246,8 @@
     <input class="field" id="thH" placeholder="#financas #dinheiro #educacaofinanceira">
     <label class="f" for="thG">Meta de cortes de produto <small>(% dos cortes, ao longo do tempo; 0 = canal sem venda; vazio = 30)</small></label>
     <input class="field" id="thG" type="number" min="0" max="100" step="5" placeholder="30">
+    <label class="f" for="thC">Cores da capa com IA <small id="thCHint">(vazio = cores tiradas da foto do canal)</small></label>
+    <input class="field" id="thC" maxlength="300" placeholder="ex.: vermelho-sangue, dourado envelhecido e bege pergaminho sobre fundo escuro">
     <div class="actions"><button type="button" class="btn ghost" id="thBack">Voltar</button><button class="btn go" id="thSave">Salvar perfil</button></div>
   </form>
 </dialog>
@@ -268,7 +281,8 @@
     <dt><kbd>A</kbd></dt><dd>Aprovar e ir para o próximo a revisar (ou voltar para a revisar)</dd>
     <dt><kbd>P</kbd></dt><dd>Marcar publicado e ir para o próximo pronto (ou desmarcar)</dd>
     <dt><kbd>B</kbd> <kbd>T</kbd> <kbd>D</kbd></dt><dd>Baixar mp4 · copiar título · copiar descrição com hashtags</dd>
-    <dt><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></dt><dd>Abas Publicar · Editar · Detalhes</dd>
+    <dt><kbd>1</kbd><kbd>2</kbd></dt><dd>Abas Publicar · Editar</dd>
+    <dt><kbd>F</kbd></dt><dd>Modo foco: só o player (esconde lista e painel)</dd>
     <dt><kbd>E</kbd></dt><dd>Abrir o editor de trechos</dd>
     <dt><kbd>Z</kbd></dt><dd>Mostrar/esconder a zona segura do Shorts</dd>
     <dt><kbd>Delete</kbd></dt><dd>Apagar corte (pede confirmação)</dd>

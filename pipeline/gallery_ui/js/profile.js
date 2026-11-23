@@ -135,6 +135,11 @@ function fillSearch(t) {
   $('#thP').value = t.profile || '';
   $('#thH').value = Array.isArray(t.hashtags) ? t.hashtags.join(' ') : (t.hashtags || '');
   $('#thG').value = t.product_goal != null ? t.product_goal : '';
+  if (t.id || !TH.edit) {  // modelo (preset) escolhido num perfil existente não apaga as cores dele
+    $('#thC').value = t.cover_colors || '';
+    const pal = (t.cover_palette || []).map(c => c.name).join(', ');
+    $('#thCHint').textContent = pal ? `(vazio = cores da foto do canal: ${pal})` : '(vazio = cores tiradas da foto do canal, se tiver link)';
+  }
 }
 $('#thTpl').onchange = e => {
   const x = PRESETS[+e.target.value];
@@ -182,7 +187,7 @@ $('#thForm').onsubmit = async e => {
     queries: $('#thQ').value.split('\n').map(x => x.trim()).filter(Boolean),
     keywords: $('#thK').value.split(',').map(x => x.trim()).filter(Boolean),
     tech_filter: $('#thTech').checked, profile: $('#thP').value, hashtags: $('#thH').value,
-    product_goal: $('#thG').value === '' ? null : +$('#thG').value};
+    product_goal: $('#thG').value === '' ? null : +$('#thG').value, cover_colors: $('#thC').value.trim()};
   $('#thSave').disabled = true;
   const r = await saveProf(body);
   $('#thSave').disabled = false;

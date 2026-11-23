@@ -49,7 +49,7 @@ function rowHtml(c) {
   return `<span class="th">${pic}<span class="du">${fmtDur(c.duration)}</span></span><span class="bd">
       <span class="top"><span class="num">${nn(c.id)}</span>${c.kind === 'produto' ? '<span class="kd">produto</span>' : ''}</span>
       <span class="t">${esc(c.title)}</span>
-      <span class="ft">${c.status !== 'revisar' ? `<span class="pill ${c.status}">${STATE_LABEL[c.status]}</span>` : ''}${w.length ? `<span class="wn" title="${esc(w.join('\n'))}">! ${w.length > 1 ? w.length + ' avisos' : 'aviso'}</span>` : ''}${rr}</span></span>`;
+      <span class="ft">${w.length ? `<span class="wn" title="${esc(w.join('\n'))}">! ${w.length > 1 ? w.length + ' avisos' : 'aviso'}</span>` : ''}${rr}</span></span>`;
 }
 
 export function renderClips() {
@@ -57,7 +57,9 @@ export function renderClips() {
   const s = srcOf(S.src);
   if (!s) { box.innerHTML = '<p class="none">Nenhum vídeo aberto.</p>'; return; }
   const v = visible();
-  box.innerHTML = `<div class="hd"><b>Cortes</b><span>${v.length === s.clips.length ? plural(s.clips.length, 'corte', 'cortes') : `${v.length} de ${s.clips.length}`}</span></div>`
+  // busca só aparece com muitos cortes (ou já em uso); "/" abre mesmo escondida
+  $('#q').hidden = s.clips.length <= 8 && !$('#q').value && document.activeElement !== $('#q');
+  box.innerHTML = (v.length === s.clips.length ? '' : `<div class="hd"><span>${v.length} de ${s.clips.length}</span></div>`)
     + v.map(c => `<button class="crow st-${c.status}" data-key="${esc(keyOf(c))}" aria-current="${S.cur === c}" aria-label="${esc(rowLabel(c))}">${rowHtml(c)}</button>`).join('')
     + (v.length ? '' : '<p class="none">Nenhum corte com esse filtro. Clique em “Todos” ou limpe a busca.</p>');
 }
@@ -99,6 +101,7 @@ export function setFilter(f) {
   S.filter = f; counts(); renderClips();
   if (!S.cur || !matches(S.cur)) select(visible()[0] || null);
 }
+$('#q').addEventListener('blur', e => { if (!e.target.value) renderClips(); });
 $('#q').addEventListener('input', e => {
   S.q = e.target.value.trim().toLowerCase(); renderClips();
   if (!S.cur || !matches(S.cur)) select(visible()[0] || null, {scroll: false});
@@ -284,6 +287,23 @@ export async function rerenderAll(s) {
   toast(`${plural(r.queued.length, 'corte na fila', 'cortes na fila')}. Aviso quando acabar.`);
 }
 
+// nova seleção de cortes: os atuais vão juntos para a lixeira (Restaurar devolve) e o /shorts roda de novo
+export async function regenClips(s) {
+  const pub = s.clips.filter(c => c.status === 'publicado').length;
+  const ok = await confirmBox({title: 'Gerar os cortes de novo?', danger: true,
+    body: `O Claude escolhe os momentos outra vez e renderiza tudo (uns minutos por corte). Os ${s.clips.length} cortes atuais${pub ? `, inclusive ${plural(pub, 'publicado', 'publicados')},` : ''} vão juntos para a lixeira: dá para restaurar.`,
+    extra: '<label class="capall"><input type="checkbox" id="regenAvoid" checked> escolher momentos diferentes dos atuais</label>',
+    ok: 'Gerar de novo'});
+  if (!ok) return;
+  const avoid = $('#regenAvoid')?.checked ?? true;
+  askNotify();
+  releaseVideos(c => c.source.id === s.id);
+  try { await api('/api/shorts/regen', {id: s.id, avoid}); }
+  catch (e) { return fail('Não deu para gerar de novo', e); }
+  goHome(); await load(); kickPoll();
+  toast('O Claude está escolhendo os cortes de novo. Os antigos estão na lixeira. Aviso quando acabar.');
+}
+
 export async function freeSource(s) {
   const ok = await confirmBox({title: 'Apagar o vídeo baixado?',
     body: `Apaga work/${s.id}/source.mp4 (${fmtBytes(s.source_bytes)}) de vez, sem lixeira. Os cortes, capas e a transcrição ficam. Para ajustar trechos ou renderizar de novo, vai precisar preparar o vídeo de novo (baixa outra vez).`,
@@ -312,6 +332,7 @@ $('#vmenuBtn').onclick = e => {
   const allPub = s.clips.every(c => c.status === 'publicado');
   showMenu(e.currentTarget, `
     <button data-mi="rerender"${!s.source_bytes || !todo ? ' disabled' : ''}>Renderizar ${todo > 1 ? `os ${todo} cortes` : 'o corte'} de novo<small>${!s.source_bytes ? 'sem o vídeo baixado' : old ? `${old} com áudio antigo` : 'publicados ficam'}</small></button>
+    <button data-mi="regen"${!s.source_bytes ? ' disabled' : ''}>Gerar cortes de novo<small>${!s.source_bytes ? 'sem o vídeo baixado' : 'nova seleção; atuais vão p/ lixeira'}</small></button>
     <button data-mi="free"${!s.source_bytes ? ' disabled' : ''}>Liberar o vídeo baixado<small>${s.source_bytes ? fmtBytes(s.source_bytes) + (allPub ? ' · tudo publicado' : '') : 'já liberado'}</small></button>
     <hr>
     <a data-mi="yt" href="${esc(s.url || ytUrl(s.id))}" target="_blank" rel="noopener">Abrir no YouTube<small>↗</small></a>
@@ -322,6 +343,7 @@ $('#vmenuBtn').onclick = e => {
     <button data-mi="del" class="danger">Excluir vídeo…<small>vai para a lixeira</small></button>`, a => {
     if (a.startsWith('mv:')) moveVideo(s, a.slice(3));
     else if (a === 'rerender') rerenderAll(s);
+    else if (a === 'regen') regenClips(s);
     else if (a === 'free') freeSource(s);
     else if (a === 'report') openReport(s.id, s.title);
     else if (a === 'covers') api('/api/cover/suggest', {source: s.id})

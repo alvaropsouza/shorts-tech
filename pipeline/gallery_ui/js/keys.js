@@ -8,6 +8,15 @@ import {openEditor, editorOpen, editorKey} from './editor.js';
 import {toggleTasks, tasksOpen} from './tasks.js';
 import {goHome} from './nav.js';
 import {toggleSafe} from './side.js';
+import {toast} from './util.js';
+
+// modo foco: só o player e a barra de revisão (revisar assistindo); lembrado neste navegador
+export function toggleFocus(on = !document.body.classList.contains('focus')) {
+  document.body.classList.toggle('focus', on);
+  try { localStorage.setItem('shorts-focus', on ? '1' : ''); } catch {}
+  toast(on ? 'Modo foco: F volta' : 'Modo foco desligado');
+}
+try { if (localStorage.getItem('shorts-focus')) document.body.classList.add('focus'); } catch {}
 
 document.addEventListener('keydown', e => {
   // Ctrl+Z fora de campo de texto = "Desfazer" do aviso na tela (aprovar, publicar, apagar)
@@ -28,11 +37,12 @@ document.addEventListener('keydown', e => {
   if (UI.view !== 'desk') return;
   const c = S.cur;
   if (k === 'Escape') { e.preventDefault(); goHome(); return; }
-  if (k === '/') { e.preventDefault(); $('#q').focus(); $('#q').select(); return; }
+  if (k === '/') { e.preventDefault(); $('#q').hidden = false; $('#q').focus(); $('#q').select(); return; }
   if (e.target.type === 'range' && k.startsWith('Arrow')) return;  // setas ajustam o slider
   if (k === 'j' || k === 'J' || k === 'ArrowUp') { e.preventDefault(); move(-1); return; }
   if (k === 'k' || k === 'K' || k === 'ArrowDown') { e.preventDefault(); move(1); return; }
-  if (k === '1' || k === '2' || k === '3') { e.preventDefault(); setTab(['pub', 'edit', 'info'][+k - 1]); return; }
+  if (k === '1' || k === '2') { e.preventDefault(); setTab(['pub', 'edit'][+k - 1]); return; }
+  if (k === 'f' || k === 'F') { e.preventDefault(); toggleFocus(); return; }
   if (k === 'm' || k === 'M') { e.preventDefault(); toggleMute(); return; }
   if (k === '-' || k === '+' || k === '=') { e.preventDefault(); nudgeVol(k === '-' ? -0.1 : 0.1); return; }
   if (!c) return;

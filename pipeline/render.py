@@ -274,6 +274,17 @@ SCENE_HIST = 0.2    # Bhattacharyya distance of the hue/sat histogram
 CUT_BURST = 0.4     # s: per-frame cuts closer than this are one transition (or motion, not a cut)
 FLASH = 0.3         # s: shots shorter than this inside a kept stretch are frozen over (see flash_plan)
 BIG_FACE = 0.30     # face width / crop width above which a shot is already a close-up: no punch-in
+PIP_FACE = 0.10     # face width / source width below which a face low in the frame (or tucked in a top
+                    # corner) is a picture-in-picture over a full-screen graphic: show the whole frame
+
+
+def _is_pip(cx: float, cy: float, w: float, W: int, H: int) -> bool:
+    """Small face sitting where a camera never puts one (bottom part, or a top corner): the source
+    is showing a graphic with the host in a little window. Cropping on that face fills the short
+    with a slice of the graphic, so the shot goes "fit" instead."""
+    if w >= PIP_FACE * W:
+        return False
+    return cy > 0.6 * H or (cy < 0.25 * H and (cx < 0.25 * W or cx > 0.75 * W))
 HEAD_UP = 0.95      # top of the head (hair) above the face-box center, in face widths
 STATIC_MAX = 4.5    # s without any visual change (camera cut, zoom step, reframe) before a push-in
 DRIFT = 0.07        # push-in over such a stretch (zoom 1 → 1.07), smoothstep
@@ -539,7 +550,7 @@ def plan_camera(samples: list[dict], tl: Timeline, W: int, H: int, layout: str,
                     ys.append(f["cy"])
                     ws.append(f["w"])
                     have.append(j)
-            if not have:
+            if not have or _is_pip(float(np.median(xs)), float(np.median(ys)), float(np.median(ws)), W, H):
                 mode[ba:bb] = 1
                 continue
             idx = np.arange(ba, bb)
@@ -908,6 +919,7 @@ def resolve_music(name: str | None) -> Path | None:
         return p
     key = name.lower().replace(" ", "_")
     cands = sorted(MUSIC_DIR.rglob("*.*"))
+    cands.sort(key=lambda c: c.stem.lower().replace(" ", "_") != key)  # nome exato antes do prefixo
     for c in cands:
         stem = c.stem.lower().replace(" ", "_")
         if c.suffix.lower() in (".mp3", ".wav", ".m4a", ".ogg", ".flac") and (

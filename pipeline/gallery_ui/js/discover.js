@@ -1,5 +1,5 @@
 // Vídeos em alta (discover.py): ranking, filtros, temas de busca, login do YouTube, canais bloqueados.
-import {$, $$, esc, errBox, nn, fmtN, fmtAge, fmtLen, hhmm, ddmm, stampDate, ytUrl, api, toast, fail, copy, confirmBox, askNotify, notify, store, active, running, patch} from './util.js';
+import {$, $$, esc, errBox, nn, fmtN, fmtAge, fmtLen, hhmm, ddmm, stampDate, ytUrl, api, toast, fail, copy, confirmBox, askNotify, notify, store, active, running, patch, showMenu} from './util.js';
 import {D, UI, P, setProfiles, curProf} from './state.js';
 import {saveProf, renderProf, openProfForm} from './profile.js';
 import {renderHome, Q720} from './home.js';
@@ -95,6 +95,15 @@ const normName = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/
 const curTheme = curProf;
 // salva só o que mudou no perfil ativo (profile_save mexe apenas nas chaves mandadas)
 const themeBody = (t, over = {}) => ({id: t.id, name: t.name, ...over});
+// innerHTML recria o campo a cada atualização (tarefas rodando): guarda texto/foco/cursor e devolve
+function setKeepInput(box, id, html) {
+  const old = box.querySelector('#' + id), had = old && document.activeElement === old;
+  const val = old ? old.value : '', s = had ? old.selectionStart : 0, en = had ? old.selectionEnd : 0;
+  box.innerHTML = html;
+  const inp = box.querySelector('#' + id); if (!inp || !old) return;
+  inp.value = val;
+  if (had && !inp.disabled) { inp.focus(); try { inp.setSelectionRange(s, en); } catch {} }
+}
 
 function renderThemes() {
   const d = D.data, busy = running(d.job);
@@ -121,13 +130,13 @@ function renderThemes() {
   };
   const filtHeavy = q => { const st = qs[q]; return st && st.eligible >= 2 && st.eligible - st.on_topic >= st.eligible / 2; };
   kw.classList.toggle('off', !!(t && t.only_channels));
-  if (t && D.kwOpen) kw.innerHTML = `<span class="lbl">${t.only_channels ? '<b>Desligadas:</b> este nicho está em "só meus canais" (troque em canais). ' : ''}Cada palavra-chave vira uma busca no YouTube. Tire ou some termos para afunilar a busca do perfil <b>${esc(t.name)}</b>.${hits ? ' O número = vídeos que ela pôs no ranking da última busca'
+  if (t && D.kwOpen) setKeepInput(kw, 'dKwIn', `<span class="lbl">${t.only_channels ? '<b>Desligadas:</b> este nicho está em "só meus canais" (troque em canais). ' : ''}Cada palavra-chave vira uma busca no YouTube. Tire ou some termos para afunilar a busca do perfil <b>${esc(t.name)}</b>.${hits ? ' O número = vídeos que ela pôs no ranking da última busca'
       + (t.queries.some(q => !hits[q]) ? '; apagada = não trouxe nenhum (candidata a sair)' : '')
       + (t.queries.some(filtHeavy) ? '; ⚠ = o filtro de assunto barrou metade ou mais do que ela achou' : '') + '.' : ''}</span>`
     + t.queries.map((q, i) => `<span class="kw${hits && !hits[q] ? ' zero' : ''}${filtHeavy(q) ? ' filt' : ''}" title="${esc(kwTitle(q))}">${esc(q)}${hits ? `<i>${hits[q] || 0}${filtHeavy(q) ? ' ⚠' : ''}</i>` : ''}<button data-kwdel="${i}" title="Tirar" aria-label="Tirar ${esc(q)}"${dis}>×</button></span>`).join('')
     + `<input id="dKwIn" placeholder="+ adicionar (Enter)" maxlength="80"${dis}>`
     + '<button class="linkbtn" id="dThEdit">ajustes avançados</button>'
-    + (() => { const sg = suggest(t, d.items); return sg.length ? `<div class="kwsug"><span class="lbl">Sugestões dos títulos em alta:</span>${sg.map(x => `<button data-kwadd="${esc(x)}" title="Adicionar como palavra-chave">+ ${esc(x)}</button>`).join('')}</div>` : ''; })();
+    + (() => { const sg = suggest(t, d.items); return sg.length ? `<div class="kwsug"><span class="lbl">Sugestões dos títulos em alta:</span>${sg.map(x => `<button data-kwadd="${esc(x)}" title="Adicionar como palavra-chave">+ ${esc(x)}</button>`).join('')}</div>` : ''; })());
   renderAuto();
 }
 // canais escolhidos a dedo: uploads recentes entram em toda busca do perfil; "só meus canais" desliga as buscas
@@ -139,13 +148,13 @@ function renderChans(t, d, dis) {
   for (const v of d.items) if ((v.themes || []).includes(t.id)) n[normName(v.channel)] = (n[normName(v.channel)] || 0) + 1;
   const ran = d.items.some(v => (v.themes || []).includes(t.id));
   const names = t.channel_names || t.channels.map(c => c.name);
-  box.innerHTML = `<span class="lbl">Os vídeos recentes dos canais abaixo entram em toda busca do perfil <b>${esc(t.name)}</b> (o filtro de assunto continua valendo; o de formato não).${ran ? ' O número = vídeos do canal no ranking da última busca.' : ''}</span>`
+  setKeepInput(box, 'dChIn', `<span class="lbl">Os vídeos recentes dos canais abaixo entram em toda busca do perfil <b>${esc(t.name)}</b> (o filtro de assunto continua valendo; o de formato não).${ran ? ' O número = vídeos do canal no ranking da última busca.' : ''}</span>`
     + `<div class="chrow"><span class="chmode" role="group" aria-label="De onde vêm os vídeos">`
     + `<button data-chmode="0" aria-pressed="${!t.only_channels}"${dis}>Buscas + meus canais</button>`
     + `<button data-chmode="1" aria-pressed="${!!t.only_channels}"${dis}>Só meus canais</button></span></div>`
     + (names.length ? names.map(c => `<span class="kw" title="${ran ? (n[normName(c)] || 0) + ' no ranking da última busca' : ''}">${esc(c)}${ran ? `<i>${n[normName(c)] || 0}</i>` : ''}<button data-chdel="${esc(c)}" title="Tirar do perfil" aria-label="Tirar ${esc(c)}"${dis}>×</button></span>`).join('')
       : '<span class="meta-sub">Nenhum canal ainda.</span>')
-    + `<input class="wide" id="dChIn" placeholder="+ link do canal (youtube.com/@nome) e Enter" maxlength="200"${dis}>`;
+    + `<input class="wide" id="dChIn" placeholder="+ link do canal (youtube.com/@nome) e Enter" maxlength="200"${dis}>`);
 }
 async function addChannel(url, t, inp) {
   if (inp) inp.disabled = true;
@@ -178,7 +187,7 @@ $('#dCh').addEventListener('keydown', async e => {
   if (e.target.id !== 'dChIn' || e.key !== 'Enter') return;
   const url = e.target.value.trim(), t = curTheme(); if (!url || !t) return;
   toast('Procurando o canal no YouTube…');
-  if (await addChannel(url, t, e.target)) $('#dChIn').focus();
+  if (await addChannel(url, t, e.target)) { $('#dChIn').value = ''; $('#dChIn').focus(); }
 });
 
 // sugestões: pares de palavras que se repetem nos títulos em alta do nicho (≥ 2 vídeos), fora das buscas atuais
@@ -249,7 +258,7 @@ $('#dKw').addEventListener('keydown', async e => {
   if (e.target.id !== 'dKwIn' || e.key !== 'Enter') return;
   const q = e.target.value.trim(), t = curTheme(); if (!q || !t) return;
   if (t.queries.some(x => normName(x) === normName(q))) { e.target.value = ''; return toast('Essa já está na lista'); }
-  await saveTheme(themeBody(t, {queries: [...t.queries, q]}));
+  if (await saveTheme(themeBody(t, {queries: [...t.queries, q]}))) $('#dKwIn').value = '';
   $('#dKwIn').focus();
 });
 const saveF = () => store.set('shorts-disc-f', D.f);
@@ -292,42 +301,65 @@ export function vstate(v) {
 
 function card(v, rank) {
   const out = v.outlier || 0, prep = running(v.job), perm = v.permission || '?';
-  const p3 = ['sim', '?', 'nao'].map(p => `<button data-va="perm" data-p="${p}" aria-pressed="${perm === p}" title="${p === 'sim' ? 'Canal autoriza cortes' : p === 'nao' ? 'Canal não autoriza cortes' : 'Permissão não confirmada'}">${p === 'nao' ? 'não' : p}</button>`).join('');
+  const outTxt = out ? (out >= 10 ? Math.round(out) : out.toLocaleString('pt-BR', {maximumFractionDigits: 1})) + '×' : '';
+  const vel = v.vel_measured ? `<span title="Views por dia medidas desde a busca anterior (média desde a publicação: ${fmtN(v.heat)}/dia)">${fmtN(v.vel)}/dia agora</span>`
+    : `<span title="Média de views por dia desde a publicação">${fmtN(v.heat)}/dia</span>`;
+  // tags: só o que muda a decisão (no máx. 3); a busca que trouxe o vídeo fica no tooltip do título
+  const tags = [
+    v.vtheme && v.vtheme !== P.active && P.list.some(p => p.id === v.vtheme) ? `<span class="tag theme" title="Este vídeo já foi preparado para outro perfil seu">já está em: ${esc(P.list.find(p => p.id === v.vtheme).name)}</span>` : '',
+    (v.from_cuts || []).length ? `<span class="tag up" title="Canais de cortes já estão tirando views deste episódio (demanda provada): ${esc(v.from_cuts.map(c => `${c.channel}: ${fmtN(c.views)} views`).join(' · '))}">${v.from_cuts.length > 1 ? v.from_cuts.length + ' cortes' : 'corte'} já rodando</span>` : '',
+    v.wave ? `<span class="tag up" title="Assunto aparecendo em ${v.wave.channels} canais ao mesmo tempo: está em onda">onda: ${esc(v.wave.term)}</span>` : '',
+    v.trend != null && v.trend >= 1 ? '<span class="tag up" title="Ganhando views mais rápido agora do que na média: ainda subindo">subindo</span>' : v.trend != null && v.trend <= 0.25 ? '<span class="tag via" title="Ritmo de agora bem abaixo da média: o pico já passou">esfriando</span>' : '',
+    (v.product_hits || []).length ? `<span class="tag" title="Produtos citados: ${esc(v.product_hits.join(', '))}">produto: ${esc(v.product_hits[0])}</span>` : '',
+    v.dev ? '<span class="tag via" title="Voltado para quem programa: perde posição no ranking">público dev</span>' : '',
+  ].filter(Boolean).slice(0, 3).join('');
+  const permHtml = perm === 'nao' ? '<p class="vperm bad">Canal não autoriza cortes</p>'
+    : perm === 'sim' ? '' : `<p class="vperm">Autoriza cortes? <button class="linkbtn" data-va="perm" data-p="sim">sim</button> · <button class="linkbtn" data-va="perm" data-p="nao">não</button></p>`;
   return `<article class="vcard${v.hidden || perm === 'nao' ? ' dim' : ''}" data-id="${esc(v.id)}">
     <a class="vthumb" href="${esc(v.url || ytUrl(v.id))}" target="_blank" rel="noopener" tabindex="-1">
       <img src="https://i.ytimg.com/vi/${encodeURIComponent(v.id)}/mqdefault.jpg" alt="" loading="lazy">
       <span class="rk">${nn(rank)}</span><span class="du">${fmtLen(v.duration)}</span>
-      ${out >= 3 ? `<span class="hot">${Math.round(out)}× o normal</span>` : ''}
+      ${out >= 3 ? `<span class="hot" title="${outTxt} as views de um vídeo normal do canal (corrigido pela idade)">${outTxt}</span>` : ''}
     </a>
     <div class="vbody">
-      <a class="t" href="${esc(v.url || ytUrl(v.id))}" target="_blank" rel="noopener" title="${esc(v.title)}">${esc(v.title)}</a>
-      <div class="ch"><span>${esc(v.channel)} · ${fmtAge(v.age_days || 0)}</span><span class="permw"><small>autoriza cortes?</small><span class="perm3" role="group" aria-label="O canal autoriza cortes?">${p3}</span></span></div>
-      <div class="stats">
-        <div><b>${fmtN(v.views)}</b><span>views</span></div>
-        ${v.vel_measured ? `<div title="Views por dia medidas desde a busca anterior (média desde a publicação: ${fmtN(v.heat)}/dia)"><b>${fmtN(v.vel)}</b><span>/dia agora</span></div>`
-          : `<div title="Média desde a publicação; o ritmo de agora aparece a partir da próxima busca"><b>${fmtN(v.heat)}</b><span>/dia</span></div>`}
-        <div class="${out >= 3 ? 'up' : ''}" title="Views deste vídeo comparadas com um vídeo típico do canal (corrigido pela idade)"><b>${out ? (out >= 10 ? Math.round(out) : out.toLocaleString('pt-BR', {maximumFractionDigits: 1})) + '×' : '–'}</b><span>vs. normal do canal</span></div>
-      </div>
-      <div class="tags">${v.vtheme && v.vtheme !== P.active && P.list.some(p => p.id === v.vtheme) ? `<span class="tag theme" title="Este vídeo já foi preparado para outro perfil seu">já está em: ${esc(P.list.find(p => p.id === v.vtheme).name)}</span>` : ''}${v.trend != null && v.trend >= 1 ? '<span class="tag up" title="Ganhando views mais rápido agora do que na média: ainda subindo">subindo</span>' : v.trend != null && v.trend <= 0.25 ? '<span class="tag via" title="Ritmo de agora bem abaixo da média: o pico já passou">esfriando</span>' : ''}${v.wave ? `<span class="tag up" title="Assunto aparecendo em ${v.wave.channels} canais ao mesmo tempo: está em onda">onda: ${esc(v.wave.term)} · ${v.wave.channels} canais</span>` : ''}${(v.from_cuts || []).length ? `<span class="tag up" title="Canais de cortes já estão tirando views deste episódio (demanda provada): ${esc(v.from_cuts.map(c => `${c.channel}: ${fmtN(c.views)} views`).join(' · '))}">${v.from_cuts.length > 1 ? v.from_cuts.length + ' cortes' : 'corte'} já rodando</span>` : ''}${v.dev ? '<span class="tag via" title="Voltado para quem programa: perde posição no ranking">público dev</span>' : ''}${(v.product_hits || []).slice(0, 4).map(h => `<span class="tag">produto: ${esc(h)}</span>`).join('')}${v.via ? `<span class="tag via">${esc(v.via)}</span>` : ''}</div>
+      <a class="t" href="${esc(v.url || ytUrl(v.id))}" target="_blank" rel="noopener" title="${esc(v.title)}${v.via ? ' · ' + esc(v.via) : ''}">${esc(v.title)}</a>
+      <div class="ch"><span>${esc(v.channel)} · ${fmtAge(v.age_days || 0)}</span></div>
+      <div class="vnums"><span>${fmtN(v.views)} views</span>${vel}${out && out < 3 ? `<span title="Comparado com um vídeo normal do canal">${outTxt} o normal</span>` : ''}</div>
+      ${tags ? `<div class="tags">${tags}</div>` : ''}
+      ${permHtml}
       ${vstate(v)}
       <div class="vacts">
         ${prep ? `<button class="btn ghost sm" data-va="cancel">${v.job.kind === 'shorts' ? 'Cancelar geração' : 'Cancelar preparo'}</button><button class="linkbtn" data-va="log">ver log</button>`
           : v.cuts ? '<button class="btn ghost" data-va="see">Ver cortes</button>'
           : v.prepared ? '<button class="btn" data-va="gen" title="O Claude lê a transcrição, escolhe os melhores momentos e renderiza (uns 10–20 min)">Gerar cortes</button>'
           : `<button class="btn" data-va="prepcut" title="Baixa, transcreve e o Claude escolhe e renderiza os cortes sozinho">Preparar e cortar</button><button class="btn ghost" data-va="prep" title="Só baixa e transcreve (qualidade: caixa 720p lá em cima)">Só preparar</button>`}
+        <span class="spacer"></span>
+        <button class="ibtn" data-va="more" aria-haspopup="menu" aria-label="Mais ações" title="Mais ações">⋯</button>
       </div>
-      <div class="vmore">${prep ? '' : '<button class="linkbtn" data-va="cmd" title="Copia o comando para colar no Claude Code">Copiar /shorts</button>'}
-        <button class="linkbtn" data-va="hide">${v.hidden ? 'Restaurar' : 'Descartar'}</button>
-        ${(curTheme() && !curTheme().channels.some(c => normName(c) === normName(v.channel))) ? `<button class="linkbtn" data-va="addch" title="Os próximos vídeos de ${esc(v.channel)} entram em toda busca do nicho ${esc(curTheme().name)}">+ meus canais</button>` : ''}
-        <button class="linkbtn" data-va="block" title="Nunca mais mostrar vídeos de ${esc(v.channel)} no Descobrir">Bloquear canal</button></div>
     </div>
   </article>`;
 }
+function moreMenu(v, anchor) {
+  const t = curTheme(), mine = t && t.channels.some(c => normName(c) === normName(v.channel)), perm = v.permission || '?';
+  showMenu(anchor, `
+    <button data-mi="hide">${v.hidden ? 'Restaurar' : 'Descartar'}<small>${v.hidden ? 'volta para a lista' : 'some desta lista'}</small></button>
+    ${!running(v.job) ? '<button data-mi="cmd">Copiar /shorts<small>para colar no Claude Code</small></button>' : ''}
+    <hr>
+    ${t && !mine ? `<button data-mi="addch">Adicionar aos meus canais<small>uploads entram em toda busca</small></button>` : ''}
+    <button data-mi="block" class="danger">Bloquear ${esc(v.channel)}<small>nunca mais mostrar</small></button>
+    <hr>
+    ${['sim', 'nao', '?'].filter(p => p !== perm).map(p => `<button data-mi="perm:${p}">${p === 'sim' ? 'Canal autoriza cortes' : p === 'nao' ? 'Canal não autoriza cortes' : 'Permissão não confirmada'}</button>`).join('')}`,
+    (a) => { const [act, p] = a.split(':'); vact(v, act, p); });
+}
 
-$('#dGrid').addEventListener('click', async e => {
+$('#dGrid').addEventListener('click', e => {
   const b = e.target.closest('[data-va]'); if (!b) return;
   const id = b.closest('.vcard').dataset.id, v = D.data.items.find(x => x.id === id); if (!v) return;
-  const a = b.dataset.va;
+  if (b.dataset.va === 'more') return moreMenu(v, b);
+  vact(v, b.dataset.va, b.dataset.p);
+});
+async function vact(v, a, perm) {
+  const id = v.id;
   try {
     if (a === 'prep' || a === 'prepcut' || a === 'gen') {
       if (v.permission === 'nao' && !(await confirmBox({title: 'Canal não autoriza cortes', body: `${v.channel} está marcado como "não autoriza". Continuar mesmo assim?`, ok: 'Continuar'}))) return;
@@ -346,7 +378,7 @@ $('#dGrid').addEventListener('click', async e => {
       await api('/api/discover/hide', {id, hidden: !was});
       toast(was ? 'Vídeo restaurado' : 'Vídeo descartado', was ? {} : {undo: () => api('/api/discover/hide', {id, hidden: false}).then(() => { toast('Vídeo restaurado'); loadDisc(); }).catch(err => fail('Não deu para restaurar', err))});
     }
-    else if (a === 'perm') { await api('/api/permission', {channel: v.channel, permission: b.dataset.p, url: v.channel_url}); toast(`Permissão de ${v.channel}: ${b.dataset.p === 'nao' ? 'não' : b.dataset.p}`); }
+    else if (a === 'perm') { await api('/api/permission', {channel: v.channel, permission: perm, url: v.channel_url}); toast(`Permissão de ${v.channel}: ${perm === 'nao' ? 'não' : perm}`); }
     else if (a === 'log') return openLog(v.job ? v.job.key : 'prepare:' + id, v.title);
     else if (a === 'ckhelp') return $('#ckDlg').showModal();
     else if (a === 'block') {
@@ -359,7 +391,7 @@ $('#dGrid').addEventListener('click', async e => {
     else if (a === 'see') return openSource(id);
   } catch (err) { return fail('Não deu', err); }
   loadDisc();
-});
+}
 $$('.chip[data-df]').forEach(b => b.onclick = () => { D.f[b.dataset.df] = !D.f[b.dataset.df]; saveF(); renderDisc(); });
 const clearF = () => { D.f = {hideCut: false, onlyOk: false, product: false, showHidden: false}; saveF(); renderDisc(); };
 $('#dGrid').addEventListener('click', e => { if (e.target.closest('#dClearF')) clearF(); });
