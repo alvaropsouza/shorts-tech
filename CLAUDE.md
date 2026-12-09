@@ -30,7 +30,9 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
   (morte/drop/reação muda); editor de trechos tem "manter pausas" por trecho (`/api/trim` → `hold`).
   Volume da trilha na aba Editar (`/api/music/volume`, por corte ou todos; ≤ -60 = sem música, tira o
   crédito); padrão de live `stream.MUSIC_LUFS` -30 (podcast -24).
-- **Instalador p/ streamer** (`instalar/`): `instalar/pacote.ps1` gera `dist/mesa-de-corte-<data>.zip` (arquivos
+- **Instalador p/ streamer** (`instalar/`): `instalar/clonar.bat` (mandado avulso; repo privado → conta GitHub dele
+  precisa de acesso) instala Git, clona em `Documentos\mesa-de-corte` e chama `instalar.bat`; `discover.json` não é
+  versionado (cada instalação tem o seu). Alternativa sem git: `instalar/pacote.ps1` gera `dist/mesa-de-corte-<data>.zip` (arquivos
   do git sem discover.json/docs/.vscode) → ele extrai e roda `instalar.bat` (winget: Git, FFmpeg, Deno, Python
   3.14; Claude Code oficial; venv sem `nvidia-*` se não há NVIDIA; baixa Whisper/YuNet/fonte; `discover.json` de
   `instalar/perfil-3dtv.json`; atalho "Clipes 3D TV" → `iniciar.bat`/`iniciar.ps1`: git pull se for clone, pip

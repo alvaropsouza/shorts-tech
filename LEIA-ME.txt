@@ -2,8 +2,10 @@
 =========================================================
 
 INSTALAR (uma vez, 10-30 min)
-1. Extraia este zip numa pasta fixa (ex.: Documentos\mesa-de-corte). Não rode de dentro do zip.
-2. Dê dois cliques em instalar.bat.
+1. Dê dois cliques em clonar.bat (o arquivo que você recebeu). Ele instala o Git, abre o navegador
+   para você entrar no GitHub e baixa o projeto em Documentos\mesa-de-corte.
+   (Recebeu um zip em vez disso? Extraia numa pasta fixa e rode instalar.bat.)
+2. A instalação continua sozinha.
    Se o Windows mostrar "O Windows protegeu o computador": Mais informações > Executar assim mesmo.
 3. Ele instala o que falta (Python, FFmpeg, Git, Deno, Claude Code), baixa os modelos (~4 GB)
    e no fim abre o navegador para você entrar na sua conta do Claude (Pro ou Max).
@@ -20,7 +22,7 @@ USAR
 - Os vídeos prontos ficam na pasta output\ (botão de baixar em cada corte).
 
 ATUALIZAR
-- Extraia o zip novo por cima desta pasta e abra pelo atalho. Seus vídeos e cortes ficam.
+- Sozinho: o atalho baixa a versão nova toda vez que abre. Seus vídeos e cortes ficam.
 
 PROBLEMAS
 - Log da galeria: work\.gallery.log. Rodar o instalar.bat de novo conserta a maioria das coisas.

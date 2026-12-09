@@ -16,3 +16,11 @@ cookies.txt
 
 # pacotes gerados por instalar/pacote.ps1
 dist/
+
+# configuração de cada instalação (perfis, canais): nunca versionar; instalação nova parte de instalar/perfil-3dtv.json
+discover.json
+discover*.json
+!instalar/*.json
+
+# músicas enviadas pela galeria
+assets/music/meus/
