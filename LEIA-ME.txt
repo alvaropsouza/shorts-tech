@@ -1,0 +1,26 @@
+﻿MESA DE CORTE · clipes das lives em 9:16 (Shorts / Reels)
+=========================================================
+
+INSTALAR (uma vez, 10-30 min)
+1. Extraia este zip numa pasta fixa (ex.: Documentos\mesa-de-corte). Não rode de dentro do zip.
+2. Dê dois cliques em instalar.bat.
+   Se o Windows mostrar "O Windows protegeu o computador": Mais informações > Executar assim mesmo.
+3. Ele instala o que falta (Python, FFmpeg, Git, Deno, Claude Code), baixa os modelos (~4 GB)
+   e no fim abre o navegador para você entrar na sua conta do Claude (Pro ou Max).
+4. Aparece o atalho "Clipes 3D TV" na área de trabalho.
+
+USAR
+- Abra pelo atalho "Clipes 3D TV" (abre no navegador, em http://localhost:8765).
+- Em "Lives do canal", clique em "Cortar esta live" numa live que já terminou.
+  Baixa só o áudio, transcreve e o Claude escolhe e monta os cortes sozinho
+  (uns 30-60 min numa live de 8 h; acompanhe no card ou em Tarefas, tecla G).
+- Não corte durante uma live: pesa no PC junto com o OBS. Deixe para depois.
+- Revise cada corte: ajustar trechos (tecla E; "manter pausas" para não cortar o silêncio
+  de uma morte/drop), volume da música (aba Editar), título e descrição.
+- Os vídeos prontos ficam na pasta output\ (botão de baixar em cada corte).
+
+ATUALIZAR
+- Extraia o zip novo por cima desta pasta e abra pelo atalho. Seus vídeos e cortes ficam.
+
+PROBLEMAS
+- Log da galeria: work\.gallery.log. Rodar o instalar.bat de novo conserta a maioria das coisas.

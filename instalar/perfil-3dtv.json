@@ -1,0 +1,69 @@
+{
+  "days": 14,
+  "top": 25,
+  "min_duration": 1200,
+  "format": "podcast",
+  "per_query": 15,
+  "min_views": 10000,
+  "languages": [
+    "pt"
+  ],
+  "streamer": true,
+  "active": "3d-tv-tibia",
+  "profiles": [
+    {
+      "id": "3d-tv-tibia",
+      "name": "3D TV (Tibia)",
+      "yt_url": "https://www.youtube.com/@3dtibia",
+      "yt_name": "3dtibia",
+      "yt_id": "UCcIvg84wQ1NZ5rBMyKHqp4g",
+      "avatar": "https://yt3.googleusercontent.com/FpQK7fmI9z7QNyEwfeiEN1CcDjuqi5bu4lfVFJ0pDhL94n1dBz91u3xsPpzilBN6YHYQEm-hIg=s0",
+      "cover_palette": [
+        {
+          "hex": "#0a0405",
+          "name": "preto",
+          "share": 0.45
+        },
+        {
+          "hex": "#3e0808",
+          "name": "vermelho-sangue",
+          "share": 0.18
+        },
+        {
+          "hex": "#dc9b85",
+          "name": "bronze envelhecido",
+          "share": 0.14
+        },
+        {
+          "hex": "#9f6555",
+          "name": "laranja",
+          "share": 0.07
+        },
+        {
+          "hex": "#d40805",
+          "name": "vermelho",
+          "share": 0.07,
+          "accent": true
+        }
+      ],
+      "profile": "Canal do 3D TV (streamer de Tibia, lives longas de 7-11 h jogando com o personagem Stomph, hunts em grupo e conversa com o chat). Os cortes são do próprio canal (Shorts e Reels).\nPúblico: jogadores e ex-jogadores de Tibia no Brasil (gírias do jogo: hunt, boss, drop, loot, bestiary, imbuement, PK, blessing, quest, char, EK/ED/MS/RP).\nO que vira corte: morte/quase-morte e o desespero, drop raro ou loot absurdo, boss, treta e xingamento engraçado, reação exagerada, zoeira com o time, histórias e opiniões dele contadas pro chat, resposta a LivePix/doação lida em voz, polêmica sobre o jogo (CipSoft, preço de Tibia Coins, balanceamento). Humor e autenticidade > informação.\nEvitar: trechos longos de hunt calada sem nada acontecendo, conversa logística do grupo (\"vai pra lá\", \"puxa\"), assuntos pessoais de terceiros e qualquer coisa que exponha alguém do chat.\nTom do título: como jogador fala (\"Perdi 2 níveis por causa disso\", \"O drop mais raro da hunt\"), sem clickbait. Sem produtos (kind sempre conteudo, products vazio). Descrição: 1 frase + \"Live completa: <url>\".",
+      "hashtags": [
+        "#tibia",
+        "#tibiabr",
+        "#3dtv"
+      ],
+      "product_goal": 0,
+      "queries": [],
+      "keywords": [],
+      "channels": [],
+      "blocked": []
+    }
+  ],
+  "channels": [
+    {
+      "name": "3dtibia",
+      "url": "https://www.youtube.com/@3dtibia",
+      "permission": "sim"
+    }
+  ]
+}
