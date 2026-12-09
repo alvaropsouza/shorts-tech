@@ -34,8 +34,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import (FACE_MODEL, FACE_MODEL_URL, FONTS, OUT_FPS, OUT_H, OUT_W, OUTPUT, ROOT,  # noqa: E402
-                    cpu_threads, ff_threads, ffmpeg_bin, fmt_ts, load_json, save_json,
+                    cpu_threads, ff_threads, ffmpeg_bin, fmt_ts, load_json, save_json, track_run,
                     video_encoder_args, video_size)
+import stream  # noqa: E402
 
 if cpu_threads():  # eco mode (gallery): leave cores for the rest of the machine
     cv2.setNumThreads(cpu_threads())
@@ -59,9 +60,16 @@ FUNCTION_WORDS = {"de", "da", "do", "das", "dos", "o", "a", "os", "as", "e", "qu
 
 
 def build_keeps(words: list[dict], segments: list[list[float]], max_gap: float,
-                pad_pre: float, pad_post: float) -> list[tuple[float, float]]:
-    """Speech-only intervals inside Claude's segments; silences > max_gap removed."""
+                pad_pre: float, pad_post: float,
+                hold: list[list[float]] | None = None) -> list[tuple[float, float]]:
+    """Speech-only intervals inside Claude's segments; silences > max_gap removed, except inside
+    `hold` ranges (clip field): there the picture is the point (a death in a game, a drop, a
+    reaction without words) and the stretch plays whole."""
     words = [w for w in words if not HESITATION.match(w["w"])]
+    hold = [(float(a), float(b)) for a, b in (hold or [])]
+
+    def held(a: float, b: float) -> bool:
+        return any(ha < b and hb > a for ha, hb in hold)
     merged: list[list[float]] = []
 
     def add(s: float, e: float) -> None:
@@ -79,10 +87,10 @@ def build_keeps(words: list[dict], segments: list[list[float]], max_gap: float,
         if not ws:
             add(seg_s, seg_e)
             continue
-        cur_s = max(seg_s, ws[0]["s"] - pad_pre)
+        cur_s = seg_s if held(seg_s, ws[0]["s"]) else max(seg_s, ws[0]["s"] - pad_pre)
         prev_e = ws[0]["e"]
         for w in ws[1:]:
-            if w["s"] - prev_e > max_gap:
+            if w["s"] - prev_e > max_gap and not held(prev_e, w["s"]):
                 add(cur_s, prev_e + pad_post)
                 cur_s = w["s"] - pad_pre
             prev_e = w["e"]
@@ -958,7 +966,8 @@ def render_clip(src: Path, words: list[dict], clip: dict, out_dir: Path, tmp: Pa
                 args) -> dict:
     W, H, _ = video_size(src)
     segs = clip.get("segments") or [[clip["start"], clip["end"]]]
-    keeps = build_keeps(words, segs, args.max_gap, args.pad_pre, args.pad_post)
+    keeps = build_keeps(words, segs, clip.get("max_gap", args.max_gap), args.pad_pre, args.pad_post,
+                        clip.get("hold"))
     snap = {}
     if not args.no_snap:
         keeps, snap = refine_keeps(src, keeps, words)
@@ -969,19 +978,26 @@ def render_clip(src: Path, words: list[dict], clip: dict, out_dir: Path, tmp: Pa
     print(f"  {len(keeps)} trechos, {tl.duration:.1f}s (original {sum(e - s for s, e in segs):.1f}s)")
 
     layout = clip.get("layout", "auto")
-    print("  analisando rostos/falante...")
-    cuts = detect_cuts(src, tl) if layout != "fit" else []
-    if cuts:
-        print(f"  {len(cuts)} troca(s) de câmera no original: " + ", ".join(f"{c:.2f}s" for c in cuts[:12])
-              + ("…" if len(cuts) > 12 else ""))
-    samples = analyze_faces(src, tl, W, H, cuts) if layout != "fit" else []
-    plan = plan_camera(samples, tl, W, H, layout, args.punch if clip.get("punch", True) else 1.0)
-    comp = Composer(W, H, plan, tl, cuts)
+    if layout == "stream":  # live gameplay: fixed regions (webcam band + game), no face tracking
+        lay = clip.get("_stream_layout") or {}
+        print(f"  layout de live: jogo={lay.get('game')} cam={(lay.get('cam') or {}).get('box')}")
+        cuts, plan = [], None
+        comp = stream.StreamComposer(lay)
+    else:
+        print("  analisando rostos/falante...")
+        cuts = detect_cuts(src, tl) if layout != "fit" else []
+        if cuts:
+            print(f"  {len(cuts)} troca(s) de câmera no original: " + ", ".join(f"{c:.2f}s" for c in cuts[:12])
+                  + ("…" if len(cuts) > 12 else ""))
+        samples = analyze_faces(src, tl, W, H, cuts) if layout != "fit" else []
+        plan = plan_camera(samples, tl, W, H, layout, args.punch if clip.get("punch", True) else 1.0)
+        comp = Composer(W, H, plan, tl, cuts)
 
     tmp.mkdir(parents=True, exist_ok=True)
     wav = tmp / "audio.wav"
     render_audio(src, keeps, wav)
-    music = None if args.no_music else resolve_music(clip.get("music"))
+    muted = clip.get("music_lufs", 0) <= MUSIC_MUTE  # galeria: volume no mínimo = sem trilha
+    music = None if args.no_music or muted else resolve_music(clip.get("music"))
     if music:
         print(f"  trilha: {music.name}")
         mixed = tmp / "audio_music.wav"
@@ -991,7 +1007,7 @@ def render_clip(src: Path, words: list[dict], clip: dict, out_dir: Path, tmp: Pa
     ass = tmp / "captions.ass"
     if not args.no_captions:
         write_ass(ass, map_words(words, tl), tl.duration, clip.get("hook_text"),
-                  args.upper, args.caption_y)
+                  args.upper, clip.get("caption_y", args.caption_y))
 
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"{clip['id']:02d}_{slug(clip.get('title', 'clip'))}.mp4"
@@ -1044,14 +1060,40 @@ def render_clip(src: Path, words: list[dict], clip: dict, out_dir: Path, tmp: Pa
     qa = lint_clip(words, tl)
     for q in qa:
         print(f"  [qa] {q}")
-    fit_share = float(plan.mode.mean()) if len(plan.mode) else 1.0
+    fit_share = (float(plan.mode.mean()) if len(plan.mode) else 1.0) if plan else 0.0
     return {"file": str(out), "duration": round(tl.duration, 2),
             "removed_silence_s": round(sum(e - s for s, e in segs) - tl.duration, 2),
-            "jump_cuts": len(keeps) - 1, "speaker_switches": plan.switches, "camera_cuts": len(cuts),
+            "jump_cuts": len(keeps) - 1, "speaker_switches": plan.switches if plan else 0, "camera_cuts": len(cuts),
             "cuts_on_sound": snap.get("on_sound_after"),
             "fit_layout_share": round(fit_share, 2),
             "static_max_s": round(comp.static_max, 1), "push_ins": len(comp.drift_spans), "qa": qa,
             "keeps": [[round(a, 3), round(b, 3)] for a, b in keeps]}  # galeria: transcrição no tempo do corte
+
+
+MUSIC_MUTE = -60.0  # music_lufs at or below this = no soundtrack
+
+
+def render_live_clip(wd: Path, words: list[dict], clip: dict, out_dir: Path, tmp: Path, args) -> dict:
+    """Live workdir (no source.mp4): fetch the clip's stretch in HD, render it in local time
+    (words/segments shifted to the part), report keeps back in the live's time."""
+    segs = clip.get("segments") or [[clip["start"], clip["end"]]]
+    lo, hi = min(s for s, _ in segs), max(e for _, e in segs)
+    part, off = stream.ensure_part(wd, lo, hi)
+    c2 = {**clip, "segments": [[s - off, e - off] for s, e in segs],
+          "hold": [[a - off, b - off] for a, b in clip.get("hold") or []]}
+    c2.setdefault("layout", "stream")
+    c2.setdefault("max_gap", stream.STREAM_MAX_GAP)
+    c2.setdefault("music_lufs", stream.MUSIC_LUFS)
+    if c2["layout"] == "stream":
+        c2.setdefault("caption_y", stream.CAPTION_Y)
+        c2["_stream_layout"] = stream.part_layout(wd, part, off, segs)
+    w2 = [{**w, "s": round(w["s"] - off, 3), "e": round(w["e"] - off, 3)}
+          for w in words if lo - 30 <= w["s"] <= hi + 30]
+    res = render_clip(part, w2, c2, out_dir, tmp, args)
+    res["keeps"] = [[round(a + off, 3), round(b + off, 3)] for a, b in res["keeps"]]
+    if c2["layout"] == "stream":
+        res["stream_layout"] = c2["_stream_layout"]
+    return res
 
 
 # words a finished thought practically never ends on (Whisper often drops the final period,
@@ -1141,8 +1183,10 @@ def main() -> None:
     ensure_assets()
     wd = Path(a.workdir).resolve()
     src = wd / "source.mp4"
+    live = stream.is_stream(wd) and not src.is_file()
     words = load_json(wd / "words.json")["words"]
     info = load_json(wd / "info.json")
+    track_run("render", wd.name, f"Renderizar: {info.get('title') or wd.name}")
     clips = load_json(Path(a.clips) if a.clips else wd / "clips.json")["clips"]
     only = {int(x) for x in a.only.split(",")} if a.only else None
 
@@ -1153,7 +1197,11 @@ def main() -> None:
         if only and c["id"] not in only:
             continue
         print(f"[clip {c['id']}] {c.get('title')}")
-        results[c["id"]] = render_clip(src, words, c, out_dir, wd / "tmp" / f"clip{c['id']:02d}", a)
+        tmp = wd / "tmp" / f"clip{c['id']:02d}"
+        if live:
+            results[c["id"]] = render_live_clip(wd, words, c, out_dir, tmp, a)
+        else:
+            results[c["id"]] = render_clip(src, words, c, out_dir, tmp, a)
         print(f"  -> {results[c['id']]}")
         out_dir.mkdir(parents=True, exist_ok=True)
         save_json(results_path, results)

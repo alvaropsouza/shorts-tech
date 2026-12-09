@@ -66,9 +66,12 @@ export async function pollVersion() {
   pend.hidden = !v.pending; pend.textContent = v.pending ? 'atualização: ' + v.pending : '';
   pend.classList.toggle('bad', /erro/.test(v.pending || ''));
   pend.title = 'A galeria reinicia sozinha com o código novo assim que nenhuma tarefa estiver rodando.';
-  let touchCur = false;
+  let touchCur = false, homeStale = false;
   for (const j of v.jobs) {
     const before = JW.seen.get(j.key);
+    // tarefa que começou fora desta aba (outra aba, terminal, /shorts no chat): o card do vídeo
+    // na tela inicial só se atualiza sozinho quando já sabe de algo rodando, então recarrega aqui
+    if (JW.polled && j.vid && ['prepare', 'shorts'].includes(j.kind) && active(j) && !(before && active({status: before}))) homeStale = true;
     if (before && before !== j.status && ['queued', 'running'].includes(before) && ['ok', 'error'].includes(j.status)) jobDone(j);
     if (before === 'running' && j.status === 'waiting' && j.limited) {
       notify('Limite de uso do Claude', `Os cortes saem sozinhos às ${hhmm(j.retry_at)}`, false);
@@ -81,6 +84,8 @@ export async function pollVersion() {
     }
   }
   if (touchCur && UI.view === 'desk') renderStage();
+  if (homeStale && UI.view === 'home') loadDisc();
+  JW.polled = true;
   badge(v.jobs);
   if (drawerOpen()) renderTasks();
   const busy = v.jobs.some(active);

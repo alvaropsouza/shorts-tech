@@ -419,3 +419,61 @@ def write_video_theme(vid: str, theme: dict) -> None:
                                  "profile": theme.get("profile", ""),
                                  "hashtags": theme.get("hashtags", []),
                                  "product_goal": theme.get("product_goal")})
+
+
+# ---------------------------------------------------------------- runs started outside the gallery
+RUNS_DIR = WORK / ".runs"
+
+
+class _Tee:
+    def __init__(self, stream, fh):
+        self.stream, self.fh = stream, fh
+
+    def write(self, s):
+        try:
+            self.fh.write(s)
+            self.fh.flush()
+        except (OSError, ValueError):
+            pass
+        return self.stream.write(s)
+
+    def flush(self):
+        self.stream.flush()
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
+_RUN: dict = {}
+
+
+def track_run(kind: str, vid: str | None = None, title: str = "") -> None:
+    """prepare.py/render.py run by hand (terminal, /shorts in a chat): leave a marker + a copy of
+    the output in work/.runs/<pid>.json|.log so the gallery shows the run like one of its own jobs.
+    Gallery jobs set SHORTS_GALLERY_JOB (it tracks those itself) and skip this."""
+    if os.environ.get("SHORTS_GALLERY_JOB"):
+        return
+    import atexit
+
+    pid = os.getpid()
+    RUNS_DIR.mkdir(parents=True, exist_ok=True)
+    if not _RUN:
+        log = RUNS_DIR / f"{pid}.log"
+        fh = open(log, "a", encoding="utf-8")  # noqa: SIM115 - lives as long as the process
+        sys.stdout, sys.stderr = _Tee(sys.stdout, fh), _Tee(sys.stderr, fh)
+        _RUN.update(pid=pid, kind=kind, started=time.time(), log=log.name, argv=sys.argv[1:])
+        atexit.register(lambda: _RUN.update(ended=time.time()) or _save_run())
+    if vid:
+        _RUN["vid"] = vid
+    if title:
+        _RUN["title"] = title
+    _save_run()
+
+
+def _save_run() -> None:
+    try:
+        tmp = RUNS_DIR / f"{_RUN['pid']}.json.tmp"
+        tmp.write_text(json.dumps(_RUN, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(RUNS_DIR / f"{_RUN['pid']}.json")
+    except OSError:
+        pass

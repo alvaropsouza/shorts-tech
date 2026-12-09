@@ -10,6 +10,10 @@ Outputs in work/<video_id>/:
     words.json        every word with start/end/probability
     transcript.txt    sentence lines "[start-end] text" for Claude to read
     signals.md        Most Replayed peaks, loudness peaks, chapters
+
+Long lives (was_live and >= 2 h, or --stream): only the audio is downloaded (audio.m4a) + the
+chat replay; stream.json marks the workdir, candidates.md lists the peaks and layout.json/.jpg
+the screen layout. render.py fetches each clip's stretch in HD on demand (see stream.py).
 """
 from __future__ import annotations
 
@@ -24,7 +28,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import (BOT_CHECK, BOT_HELP, WORK, cpu_threads, fmt_ts, load_audio, load_json, save_json,  # noqa: E402
-                    setup_cuda_dlls, ydl_auth)
+                    setup_cuda_dlls, track_run, ydl_auth)
+import stream  # noqa: E402
 
 # hf_xet stalled at 0 bytes on this Windows box; plain HTTP download works.
 os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
@@ -32,7 +37,8 @@ os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
 KEEP_INFO = ["id", "title", "channel", "uploader", "duration", "view_count", "like_count",
              "upload_date", "description", "chapters", "heatmap", "tags", "categories",
-             "width", "height", "fps", "language", "webpage_url"]
+             "width", "height", "fps", "language", "webpage_url", "live_status", "was_live"]
+STREAM_MIN_S = 2 * 3600  # a finished live this long is prepared in stream mode
 
 
 # ---------------------------------------------------------------- download
@@ -68,15 +74,25 @@ def _progress_hook():
     return hook
 
 
-def download(url: str, max_height: int = 1080) -> Path:
+def download(url: str, max_height: int = 1080, stream_mode: str = "auto") -> Path:
     import yt_dlp
 
     with yt_dlp.YoutubeDL({"quiet": True, "skip_download": True, "noplaylist": True, **ydl_auth()}) as ydl:
         info = ydl.extract_info(url, download=False)
+    if info.get("live_status") in ("is_live", "is_upcoming", "post_live"):
+        sys.exit("[download] ERRO: a live ainda está no ar (ou sendo processada pelo YouTube). "
+                 "Espere ela terminar e o replay ficar disponível.")
     vid = info["id"]
     wd = WORK / vid
     wd.mkdir(parents=True, exist_ok=True)
     save_json(wd / "info.json", {k: info.get(k) for k in KEEP_INFO})
+    track_run("prepare", vid, info.get("title") or vid)
+
+    dur = info.get("duration") or 0
+    live = info.get("live_status") == "was_live" or info.get("was_live")
+    if stream_mode == "on" or (stream_mode == "auto" and live and dur >= STREAM_MIN_S
+                               and not (wd / "source.mp4").exists()):
+        return _download_stream(url, info, wd, max_height)
 
     src = wd / "source.mp4"
     if src.exists() and src.stat().st_size > 0:
@@ -92,6 +108,31 @@ def download(url: str, max_height: int = 1080) -> Path:
         for leftover in ("video_hd.mp4", "audio.m4a", "audio_hls.mp4"):
             (wd / leftover).unlink(missing_ok=True)
     _report_resolution(src)
+    return wd
+
+
+def _download_stream(url: str, info: dict, wd: Path, max_height: int) -> Path:
+    """Live mode: only the original audio now; video comes per clip at render time."""
+    import yt_dlp
+
+    cfg = {**stream.load_cfg(wd), "url": info.get("webpage_url") or url, "duration": info.get("duration"),
+           "max_height": max_height}
+    save_json(wd / stream.STREAM_FILE, cfg)
+    print(f"[download] {info.get('title')} ({fmt_ts(info.get('duration') or 0)}) — live longa: "
+          f"baixando só o áudio; o vídeo em HD vem depois, só dos trechos escolhidos", flush=True)
+    if stream.audio_file(wd) is None:
+        afmt = ("ba[format_note*=original][ext=m4a]/ba[ext=m4a][language!*=dubbed]/ba[ext=m4a]/"
+                "ba[protocol^=http]/ba")
+        try:
+            with yt_dlp.YoutubeDL(_ydl_opts(afmt, wd / "audio.%(ext)s")) as ydl:
+                ydl.download([url])
+        except Exception as e:  # noqa: BLE001
+            print(f"[download] áudio https falhou ({e!r}); tentando o áudio do HLS.", flush=True)
+            with yt_dlp.YoutubeDL(_ydl_opts("ba[protocol^=m3u8]/ba", wd / "audio.%(ext)s")) as ydl:
+                ydl.download([url])
+    if stream.audio_file(wd) is None:
+        raise RuntimeError("áudio da live não baixou")
+    print("[download] pronto: áudio da live", flush=True)
     return wd
 
 
@@ -223,7 +264,7 @@ def transcribe(wd: Path, lang: str | None, model_name: str) -> list[dict]:
         model = WhisperModel(model_name, device=device, compute_type=compute,
                              cpu_threads=cpu_threads())
         segments, info = model.transcribe(
-            load_audio(wd / "source.mp4"), language=lang, word_timestamps=True,
+            load_audio(stream.media(wd)), language=lang, word_timestamps=True,
             vad_filter=True, vad_parameters={"min_silence_duration_ms": 400},
             beam_size=5, condition_on_previous_text=False,
             initial_prompt=PROMPTS.get(lang or "", None),
@@ -281,7 +322,7 @@ def write_transcript(wd: Path, words: list[dict]) -> None:
 
 # ---------------------------------------------------------------- signals
 def audio_energy(wd: Path, hop: float = 0.5) -> np.ndarray:
-    audio = load_audio(wd / "source.mp4")
+    audio = load_audio(stream.media(wd))
     n = int(16000 * hop)
     frames = len(audio) // n
     if frames == 0:
@@ -308,7 +349,7 @@ def top_windows(values: np.ndarray, hop: float, win: float, k: int) -> list[tupl
     return sorted((p * hop, float(sm[p])) for p in picked)
 
 
-def write_signals(wd: Path, words: list[dict]) -> None:
+def write_signals(wd: Path, words: list[dict], chat: list[dict] | None = None) -> None:
     info = load_json(wd / "info.json")
     dur = info.get("duration") or (words[-1]["e"] if words else 0)
     md = [f"# Sinais de engajamento — {info.get('title')}",
@@ -362,6 +403,16 @@ def write_signals(wd: Path, words: list[dict]) -> None:
             md.append(f"- {fmt_ts(s)}–{fmt_ts(s + 15)} ({s:.0f}s)  {sc:.1f} p/s")
         md.append("")
 
+        if stream.is_stream(wd):
+            cands = stream.candidates(words, chat or [], energy, hop, dur)
+            stream.write_candidates(wd, words, cands)
+            md.append("## Live: momentos candidatos → candidates.md")
+            md.append(f"{len(cands)} picos (voz alta + palavras de reação"
+                      f"{' + chat' if chat else ''}), cada um com a transcrição em volta. "
+                      f"Chat da live: {len(chat or [])} mensagens"
+                      f"{' (chat.txt)' if chat else ' (sem replay de chat no YouTube)'}.")
+            md.append("")
+
         marks = [w for w in words if re.search(r"(risos|risada|haha|kkk|\[|\()", w["w"], re.I)]
         if marks:
             md.append("## Marcas de reação na transcrição (risos etc.)")
@@ -378,20 +429,51 @@ def main() -> None:
     ap.add_argument("--model", default="large-v3-turbo")
     ap.add_argument("--max-height", type=int, default=1080,
                     help="resolução máxima do download (720 baixa ~metade)")
+    ap.add_argument("--stream", choices=("auto", "on", "off"), default="auto",
+                    help="modo live (só áudio + trechos em HD no render). auto = live encerrada ≥ 2 h")
     a = ap.parse_args()
+    track_run("prepare", title=a.url)
 
     try:
-        wd = download(a.url, a.max_height)
+        wd = download(a.url, a.max_height, a.stream)
     except Exception as e:  # noqa: BLE001
         if BOT_CHECK in str(e):
             sys.exit(f"[download] ERRO: {BOT_HELP}")
         raise
+    chat_job = None
+    if stream.is_stream(wd):
+        import threading
+
+        url = stream.load_cfg(wd)["url"]
+        res: dict = {}
+        chat_job = threading.Thread(target=lambda: res.update(chat=stream.download_chat(url, wd),
+                                                              layout=_safe_layout(wd)), daemon=True)
+        chat_job.start()
     words = transcribe(wd, None if a.lang == "auto" else a.lang, a.model)
     write_transcript(wd, words)
-    write_signals(wd, words)
+    chat = []
+    if chat_job:
+        chat_job.join()
+        if res.get("chat"):
+            chat = stream.parse_chat(res["chat"])
+            stream.write_chat_txt(wd, chat)
+    write_signals(wd, words, chat)
     print(f"\nPRONTO workdir={wd}")
     print(f"- {wd / 'transcript.txt'}")
     print(f"- {wd / 'signals.md'}")
+    if stream.is_stream(wd):
+        print(f"- {wd / 'candidates.md'}  (live: momentos candidatos)")
+        print(f"- {wd / 'layout.jpg'}  (live: enquadramento detectado)")
+
+
+def _safe_layout(wd: Path) -> dict:
+    if (wd / "layout.json").is_file():
+        return {}
+    try:
+        return stream.cmd_layout(wd, None)
+    except Exception as e:  # noqa: BLE001 - render detects it again per clip
+        print(f"[layout] [aviso] falhou: {e!r}", flush=True)
+        return {}
 
 
 if __name__ == "__main__":

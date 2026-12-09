@@ -84,6 +84,41 @@ aguarde a notificação. Saída em `work/<video_id>/`. Se já existir, os passos
 A transcrição remove sozinha as hesitações ("ãh", "hum", "éé") na edição; "né"/"tipo"
 ficam — se atrapalharem num trecho, pule-os com `segments`.
 
+### 1b. Live longa de gameplay (modo live)
+Se existir `work/<id>/stream.json`, o vídeo é uma **live** (encerrada, ≥ 2 h; ex.: Tibia de 7–11 h)
+e o prepare baixou **só o áudio**: o render baixa sozinho, em HD, apenas o trecho de cada corte
+(`work/<id>/parts/`). Muda o seguinte:
+- **Leitura**: não dá para ler 10 h de transcrição inteira. Leia `signals.md`, depois
+  `candidates.md` **inteiro** (30 picos de voz alta + palavras de reação + chat, com a fala em volta)
+  e abra `transcript.txt` com offset/limit em volta dos candidatos bons (e de outros trechos que
+  `Grep` achar: "morri", "dropou", "boss", "caralho", "kkk", nomes de bichos/itens, doação lida).
+  `chat.txt` (quando existe) reage ~5–20 s **depois** do momento.
+- **O que vira corte numa live de jogo**: morte (dele ou do time) e o desespero antes, drop raro /
+  loot absurdo, boss, quase-morte, treta/xingamento engraçado, reação exagerada, história contada
+  pro chat, resposta a doação/LivePix lida em voz, zoeira com amigo no call, opinião forte sobre o
+  jogo. O **gancho pode ser a ação** (algo acontecendo no jogo) e não só a frase: comece 3–8 s antes
+  do clímax com a fala/tensão que puxa, não 1 min antes.
+- **Duração**: 25–60 s (gameplay cansa rápido; a regra de 60–90 s é de podcast). Até ~75 s se for
+  história que segura. Silêncio enquanto ele joga **não** é enrolação: o render mantém pausas de até
+  1 s (`max_gap` por corte; não reduza em momento de ação).
+- **`hold` (obrigatório no clímax)**: o corte de silêncio usa só a fala, e o momento principal de uma
+  live costuma ser **mudo**: a tela de morte, o drop caindo, o boss, ele rindo ou de boca aberta sem
+  falar. Sem `hold`, esse trecho some e o corte pula da última fala antes para a reação depois. Para cada
+  corte, ache o clímax visual (palavras como "vou morrer", "morri", "dropou" marcam a vizinhança; um
+  buraco de vários segundos sem palavras em `words.json` logo depois é o sinal) e marque
+  `"hold": [[ini, fim]]` cobrindo do último aviso falado até ele voltar a falar. Confira com
+  `pipeline/frames.py work/<id>/parts/<trecho>.mp4 <tempos locais>` (tela "You are dead", item no
+  loot, monstro morrendo). Dentro do `hold` nada é cortado; fora dele, o corte de pausas segue normal.
+- **Layout**: deixe `layout` fora (o padrão numa live é `"stream"`: cam dele em cima, janela do jogo
+  aproximada no personagem embaixo, detectados sozinhos — `layout.json`/`layout.jpg`). Use `"fit"`
+  só se o momento precisa da tela inteira (mapa, inventário, site). Confira o quadro com
+  `.venv/Scripts/python.exe pipeline/stream.py part work/<id> <ini> <fim>` +
+  `pipeline/frames.py work/<id>/parts/<arquivo>.mp4 <tempos locais>` se tiver dúvida.
+- `kind` = `conteudo` e `products` vazio, salvo perfil dizer outra coisa; `cover.scene` pode
+  descrever a cena do jogo (estilo pixel art do Tibia).
+- Render: cada corte baixa ~1–2 min de vídeo antes de renderizar (a 1ª vez); rode `--only N`
+  um por vez como de costume.
+
 ### 2. Ler e entender o vídeo INTEIRO
 - Leia `work/<id>/signals.md` (heatmap "Mais repetidos", picos de energia, capítulos).
 - Leia `work/<id>/transcript.txt` **inteiro** (use offset/limit se for grande).

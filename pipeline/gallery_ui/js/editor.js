@@ -24,10 +24,12 @@ export async function openEditor(c) {
   const W = d.words;
   if (!W.length) return toast('Sem transcrição para este corte');
   T.c = c; T.words = W; T.fix = {}; T.pending = null; T.sel = 0; T.preview = null; T.stopAt = null; T.nowK = -1;
+  const holds = d.hold || [];
   T.segs = d.segments.map(([a, b]) => {
     let si = W.findIndex(w => mid(w) >= a), ei = W.findLastIndex(w => mid(w) <= b);
     if (si < 0) si = 0; if (ei < si) ei = si;
-    return {id: ++uid, a0: a, b0: b, si, ei, si0: si, ei0: ei};
+    const hold = holds.some(([x, y]) => x < b && y > a);  // pausas mantidas (morte no jogo, reação sem fala)
+    return {id: ++uid, a0: a, b0: b, si, ei, si0: si, ei0: ei, hold, hold0: hold};
   });
   T.order0 = T.segs.map(g => g.id).join(',');
   T.mus = T.mus0 = d.music || null; T.def = d.music_default ?? -24;
@@ -55,7 +57,7 @@ function behind(on) { for (const el of [$('.desk'), $('.bar')]) el.inert = on; }
 
 const musDirty = () => T.mus !== T.mus0 || (T.mus && T.lufs !== T.lufs0);
 const dirty = () => Object.keys(T.fix).length > 0 || T.segs.map(g => g.id).join(',') !== T.order0
-  || T.segs.some(g => g.si !== g.si0 || g.ei !== g.ei0) || musDirty();
+  || T.segs.some(g => g.si !== g.si0 || g.ei !== g.ei0 || !!g.hold !== !!g.hold0) || musDirty();
 
 export async function closeEditor(ask = true) {
   if (ask && dirty() && !(await confirmBox({title: 'Descartar as mudanças?', body: 'Os trechos, as correções de legenda e a trilha deste corte voltam como estavam.', ok: 'Descartar'}))) return;
@@ -185,6 +187,7 @@ function renderSegs() {
       <div class="hd"><b>Trecho ${k + 1}</b><span class="tm">${fmtTs(a)} – ${fmtTs(b)} · ${(b - a).toFixed(1)} s</span><span class="sp"></span>
         <button class="ibtn" data-t="up" ${k === 0 ? 'disabled' : ''} title="Tocar antes na edição">↑</button>
         <button class="ibtn" data-t="down" ${k === T.segs.length - 1 ? 'disabled' : ''} title="Tocar depois na edição">↓</button>
+        <button class="hbtn${g.hold ? ' on' : ''}" data-t="hold" aria-pressed="${!!g.hold}" title="Manter as pausas: o trecho toca inteiro, sem cortar os silêncios (morte no jogo, drop, reação sem fala)">manter pausas</button>
         <button class="ibtn" data-t="play" title="Ouvir o trecho inteiro">▶</button>
         <button class="ibtn" data-t="del" ${T.segs.length < 2 ? 'disabled' : ''} title="Tirar este trecho">✕</button></div>
       <div class="edge${g.si !== g.si0 ? ' moved' : ''}"><span class="lb">Começo</span>
@@ -282,6 +285,7 @@ $('#eSegs').addEventListener('click', e => {
   else if (t === 'e+') g.ei = Math.min(last, g.ei + 1);
   else if (t === 'up' || t === 'down') { const j = k + (t === 'up' ? -1 : 1); [T.segs[k], T.segs[j]] = [T.segs[j], T.segs[k]]; return changed(j); }
   else if (t === 'del') { T.segs.splice(k, 1); return changed(Math.min(k, T.segs.length - 1)); }
+  else if (t === 'hold') { g.hold = !g.hold; return changed(k); }
   else if (t === 'play') { selectSeg(k); return listen(segA(g), segB(g)); }
   else if (t === 'ls') { selectSeg(k); const a = segA(g); return listen(a, Math.min(segB(g), a + 3.5)); }
   else if (t === 'le') { selectSeg(k); const z = segB(g); return listen(Math.max(segA(g), z - 3.5), z); }
@@ -367,6 +371,9 @@ $('#eSave').onclick = () => {
   const musChanged = T.mus !== T.mus0, tr = trackOf(T.mus);
   if (musChanged) body.music = T.mus || '';
   if (T.lufs !== T.lufs0) body.music_lufs = T.lufs;
+  // pausas: só regrava se algum trecho mudou (senão preserva faixas finas escritas pelo Claude)
+  if (T.segs.some(g => !!g.hold !== !!g.hold0) || T.segs.some(g => g.hold && (g.si !== g.si0 || g.ei !== g.ei0)))
+    body.hold = T.segs.filter(g => g.hold).map(g => [segA(g), segB(g)]);
   closeEditor(false);
   startRender(c, () => api('/api/trim', body), () => {
     c.segments = segs; c.status = 'revisar';

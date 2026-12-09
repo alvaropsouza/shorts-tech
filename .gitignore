@@ -13,3 +13,6 @@ cookies.txt
 
 # chaves de API (Gemini etc.): nunca versionar
 .env
+
+# pacotes gerados por instalar/pacote.ps1
+dist/

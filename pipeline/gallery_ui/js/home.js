@@ -27,7 +27,59 @@ export function renderHome() {
     : (a.p ? -1 : pend(a.s)) - (b.p ? -1 : pend(b.s)) || (a.i ?? -1) - (b.i ?? -1));
   patch($('#mGrid'), items.map(it => it.p ? readyCard(it.p) : cutCard(it.s)).join(''));
   renderStats(cut, prepared);
+  streamerMode();
 }
+
+/* ---------- modo streamer (instalação do próprio streamer): lives do canal no lugar de "em alta" ---------- */
+const L = {items: null, error: null, at: 0, busy: false};
+function streamerMode() {
+  const on = !!(D.data && D.data.streamer);
+  document.body.classList.toggle('streamer', on);
+  $('#lives').hidden = !on;
+  if (!on) return;
+  if (!L.busy && Date.now() - L.at > 20000) loadLives();
+  else renderLives();
+}
+async function loadLives(force = false) {
+  L.busy = true;
+  try { const r = await api('/api/lives' + (force ? '?force=1' : '')); L.items = r.items; L.error = r.error; }
+  catch (e) { L.error = e.message; }
+  L.busy = false; L.at = Date.now(); renderLives();
+}
+function renderLives() {
+  const g = $('#lGrid');
+  if (L.items === null) { g.innerHTML = '<p class="empty-note">Procurando as lives do canal…</p>'; return; }
+  $('#lWhen').textContent = L.error ? 'não deu para ver as lives: ' + L.error : '';
+  if (!L.items.length) { g.innerHTML = '<p class="empty-note">Nenhuma live encontrada no canal do perfil.</p>'; return; }
+  patch(g, L.items.map(liveCard).join(''));
+}
+function liveCard(v) {
+  const j = v.job, busy = running(j), onAir = v.live === 'is_live' || v.live === 'is_upcoming';
+  const what = onAir ? '<span class="pill revisar">ao vivo agora</span>' : v.clips ? `<span class="pill aprovado">${plural(v.clips, 'corte', 'cortes')}</span>`
+    : v.prepared ? 'transcrita' : '';
+  const act = onAir ? '<button class="btn ghost" disabled title="Dá para cortar quando a live terminar e o YouTube liberar o replay">Espere terminar</button>'
+    : v.clips ? '<button class="btn ghost" data-l="open">Ver cortes</button>'
+    : busy ? '<button class="linkbtn" data-l="log">ver log</button>'
+    : `<button class="btn" data-l="cut" title="Baixa o áudio, transcreve e o Claude escolhe e renderiza os cortes (uns 30–60 min numa live longa)">Cortar esta live</button>`;
+  return `<div class="mcard" data-live="${esc(v.id)}">${thumbImg(v.id)}
+    <span class="bd"><span class="t" title="${esc(v.title)}">${esc(v.title)}</span>
+      <span class="ch">${v.duration ? fmtLen(v.duration) : ''}${what ? ' · ' : ''}${what}</span>
+      ${j && busy ? vstate({...v, cuts: 0, job: j}) : ''}
+      <span class="acts">${act}<span class="spacer"></span><a class="linkbtn" href="${esc(ytUrl(v.id))}" target="_blank" rel="noopener">YouTube ↗</a></span></span></div>`;
+}
+$('#lRefresh').onclick = () => loadLives(true);
+$('#lGrid').addEventListener('click', async e => {
+  const b = e.target.closest('[data-l]'); if (!b) return;
+  const id = b.closest('.mcard').dataset.live, v = (L.items || []).find(x => x.id === id), m = b.dataset.l;
+  if (m === 'open') return openSource(id);
+  if (m === 'log' && v && v.job) return openLog(v.job.key, v.title);
+  if (m === 'cut') {
+    askNotify();
+    try { await api('/api/prepare', {url: ytUrl(id), title: v && v.title, then_shorts: true}); toast('Cortando a live: aviso quando os cortes ficarem prontos.'); }
+    catch (err) { return fail('Não deu', err); }
+    L.at = 0; loadDisc(); kickPoll();
+  }
+});
 
 // resumo do topo: o que falta fazer e quanto disco os vídeos ocupam
 function renderStats(cut, prepared) {

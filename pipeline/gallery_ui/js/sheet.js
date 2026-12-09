@@ -189,8 +189,43 @@ function editTab(c) {
     <div class="seg2" role="group" aria-label="Tipo do corte">
       <button data-a="kind" data-k="conteudo" aria-pressed="${c.kind !== 'produto'}">Conteúdo</button><button data-a="kind" data-k="produto" aria-pressed="${c.kind === 'produto'}">Produto</button>
     </div>
+    ${musicBox(c)}
     <p class="savenote" data-n="title" style="margin-top:12px"></p>
   </div>`;
+}
+
+/* volume da trilha: grava no clips.json e renderiza de novo (a trilha vai "assada" no mp4) */
+const MUTE = -61;
+const musLabel = (v, d) => v <= -60 ? 'sem música' : Math.round(v - d) === 0 ? 'padrão'
+  : `${v > d ? '+' : '−'}${Math.abs(Math.round(v - d))} dB ${v > d ? '(mais alta)' : '(mais baixa)'}`;
+function musicBox(c) {
+  if (!c.music) return '';
+  const d = c.music_default ?? -24, v = Math.max(MUTE, c.music_lufs ?? d);
+  return `<label class="f" for="fMusVol">Volume da música <small>${esc(musicName(c.music))}</small></label>
+    <div class="musvol"><input type="range" id="fMusVol" min="${MUTE}" max="-16" step="1" value="${v}" aria-describedby="fMusT">
+      <span id="fMusT">${musLabel(v, d)}</span></div>
+    <div class="musact"><label class="musall"><input type="checkbox" id="fMusAll"> em todos os cortes do vídeo</label>
+      <button class="btn sm" data-a="musvol" id="fMusGo" disabled>Aplicar</button></div>
+    <p class="hint">Aplicar renderiza o corte de novo (1–2 min); ele volta para “revisar”.</p>`;
+}
+$('#pbody').addEventListener('input', e => {
+  if (e.target.id !== 'fMusVol' || !S.cur) return;
+  const c = S.cur, v = +e.target.value;
+  $('#fMusT').textContent = musLabel(v, c.music_default ?? -24);
+  $('#fMusGo').disabled = v === Math.max(MUTE, c.music_lufs ?? c.music_default ?? -24) && !$('#fMusAll').checked;
+});
+$('#pbody').addEventListener('change', e => {
+  if (e.target.id === 'fMusAll') $('#fMusGo').disabled = false;
+});
+async function applyMusic(c) {
+  const v = +$('#fMusVol').value, all = $('#fMusAll').checked;
+  try {
+    const r = await api('/api/music/volume', {source: c.source.id, clip: c.id, music_lufs: v <= -60 ? -70 : v, all});
+    const n = r.clips.length;
+    for (const x of S.list) if (x.source.id === c.source.id && r.clips.includes(x.id)) x.music_lufs = r.music_lufs;
+    toast(v <= -60 ? `Música tirada: renderizando ${n > 1 ? n + ' cortes' : 'o corte'}` : `Volume salvo: renderizando ${n > 1 ? n + ' cortes' : 'o corte'}`);
+    kickPoll(); renderBody(true);
+  } catch (e) { fail('Não deu para mudar o volume', e); }
 }
 
 const timers = {};
@@ -316,6 +351,7 @@ document.querySelector('.panel').addEventListener('click', e => {
   else if (a === 'pub') publishNext(c);
   else if (a === 'unpub') setStatus(c, 'aprovado');
   else if (a === 'kind') setKind(c, b.dataset.k);
+  else if (a === 'musvol') applyMusic(c);
   else if (a === 'trim') openEditor(c);
   else if (a === 'rerender') rerenderOne(c);
   else if (a === 'rlog') openLog(c.render.key, `Renderização do corte ${nn(c.id)}`);

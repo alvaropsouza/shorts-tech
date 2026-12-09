@@ -43,6 +43,7 @@ from collections import deque  # noqa: E402
 from common import (AUTO_DEFAULT, COOKIES_FILE, OUTPUT, ROOT, WORK, active_profile,  # noqa: E402
                     cookies_status, load_discover_cfg, profile_dir, profiles, save_discover_cfg, slug,
                     video_theme_id, write_video_theme)
+import stream  # noqa: E402
 
 UI = Path(__file__).resolve().parent / "gallery_ui"
 TRASH = OUTPUT / ".lixeira"
@@ -185,7 +186,8 @@ def collect() -> list[dict]:
                 "description": c.get("description", ""), "hashtags": c.get("hashtags", []),
                 "score": c.get("score"), "kind": kinds.get(cid) or c.get("kind", "conteudo"),
                 "why": c.get("why", ""), "products": c.get("products", []),
-                "music": c.get("music"), "music_credit": bool(credits.get(c.get("music"))), "status": status.get(cid, "revisar"), "qa": qa, "old_audio": old_audio,
+                "music": c.get("music"), "music_lufs": c.get("music_lufs", music_default(vid)),
+                "music_default": music_default(vid), "music_credit": bool(credits.get(c.get("music"))), "status": status.get(cid, "revisar"), "qa": qa, "old_audio": old_audio,
                 "thumbs": _thumbs(vid, out_dir, thumbs.get(cid, [])),
                 "cover": c.get("cover") or {}, "covers": covers.get(int(cid), []),
                 "stats": {k: _num(r.get(k)) for k in ("jump_cuts", "removed_silence_s", "static_max_s", "push_ins")},
@@ -199,7 +201,7 @@ def collect() -> list[dict]:
             "permission": perm.get(channel.strip().lower(), "?"),
             "output_bytes": _size(out_dir),
             "work_bytes": _size(work) if work.is_dir() else 0,
-            "source_bytes": src.stat().st_size if src.is_file() else 0,
+            "source_bytes": src.stat().st_size if src.is_file() else _size(work / "parts") if (work / "parts").is_dir() else 0,
             "clips": items,
         })
         missing = [str(i["id"]) for i in items if not i["thumbs"] and not i["render"]]
@@ -453,7 +455,8 @@ class Job:
         self.cookies_mtime = _cookies_mtime()
         if self.attempt > 1:
             self.lines.append(f"— nova tentativa ({self.attempt}/{MAX_TRIES}) —")
-        env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
+        env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8",
+               "SHORTS_GALLERY_JOB": "1"}  # common.track_run: the gallery already tracks this one
         if ECO:
             n = str(ECO_THREADS)
             env.update(SHORTS_THREADS=n, OMP_NUM_THREADS=n, OPENBLAS_NUM_THREADS=n, MKL_NUM_THREADS=n)
@@ -654,6 +657,9 @@ TR_RE = re.compile(r"\[transcribe\] (?P<a>[\d:.]+) / (?P<b>[\d:.]+)")
 PHASES = {"video": (0, 70, "Baixando vídeo"), "audio": (70, 80, "Baixando áudio"),
           "source": (0, 80, "Baixando"), "merge": (80, 82, "Juntando vídeo e áudio"),
           "model": (82, 84, "Carregando o Whisper"), "transcribe": (84, 100, "Transcrevendo")}
+# live longa (prepare.py baixa só o áudio): quase todo o tempo é a transcrição
+PHASES_LIVE = {**PHASES, "audio": (0, 15, "Baixando áudio da live"), "source": (0, 15, "Baixando áudio da live"),
+               "model": (15, 17, "Carregando o Whisper"), "transcribe": (17, 100, "Transcrevendo a live")}
 
 
 def _secs(ts: str) -> float:
@@ -672,6 +678,8 @@ def _left(s: str) -> str:
 
 def prepare_progress(lines) -> dict | None:
     """Where prepare.py is, from its log: phase, % of the phase, % overall, time left."""
+    lines = list(lines)
+    table = PHASES_LIVE if any("live longa" in ln for ln in lines[:40]) else PHASES
     for line in reversed(lines):
         if line.startswith("— "):
             return None  # new attempt just started: nothing yet
@@ -693,7 +701,7 @@ def prepare_progress(lines) -> dict | None:
             phase, pct, left = "model", 0, ""
         else:
             continue
-        lo, hi, label = PHASES[phase]
+        lo, hi, label = table[phase]
         return {"phase": phase, "label": label, "pct": pct, "left": left,
                 "overall": round(lo + (hi - lo) * pct / 100)}
     return None
@@ -711,6 +719,8 @@ def render_progress(lines) -> dict | None:
             return {"label": "Escolhendo capas", "pct": None, "overall": 96}
         if "analisando rostos" in line:
             return {"label": "Analisando rostos", "pct": None, "overall": 3}
+        if "[trecho] baixando" in line:
+            return {"label": "Baixando o trecho da live em HD", "pct": None, "overall": 2}
     return {"label": "Começando", "pct": None, "overall": 1}
 
 
@@ -925,12 +935,69 @@ def _add_job(job: Job) -> dict:
     return {"ok": True, "job": job.summary()}
 
 
+# ---------- prepare.py/render.py rodados fora da galeria (terminal, /shorts no chat) ----------
+RUNS_DIR = WORK / ".runs"   # common.track_run: <pid>.json (marcador) + <pid>.log (cópia da saída)
+EXT_KEEP = 3600             # terminados continuam visíveis por 1 h
+_EXT: dict = {"t": 0.0, "jobs": {}}
+_EXT_LOCK = threading.Lock()
+
+
+def _tail_lines(path: Path, n: int = 400) -> list[str]:
+    try:
+        with open(path, "rb") as fh:
+            fh.seek(0, 2)
+            size = fh.tell()
+            fh.seek(max(0, size - 96 * 1024))
+            data = fh.read().decode("utf-8", "replace")
+    except OSError:
+        return []
+    return [ln.rstrip() for ln in re.split(r"[\r\n]+", data) if ln.strip()][-n:]
+
+
+def external_jobs() -> dict[str, Job]:
+    """Runs started by hand show up as jobs (read-only, cancel = kill). Cached ~3 s: tasklist is slow."""
+    with _EXT_LOCK:
+        now = time.time()
+        if now - _EXT["t"] < 3:
+            return _EXT["jobs"]
+        out: dict[str, Job] = {}
+        for f in RUNS_DIR.glob("*.json") if RUNS_DIR.is_dir() else []:
+            d = _load(f, None)
+            if not isinstance(d, dict) or not d.get("pid"):
+                continue
+            log = RUNS_DIR / str(d.get("log") or f"{d['pid']}.log")
+            alive = not d.get("ended") and _pid_alive(d["pid"])
+            ended = d.get("ended") or (log.stat().st_mtime if log.is_file() else f.stat().st_mtime)
+            if not alive and now - ended > EXT_KEEP:
+                f.unlink(missing_ok=True)
+                log.unlink(missing_ok=True)
+                continue
+            vid = d.get("vid")
+            title = d.get("title") or vid or "?"
+            j = Job(f"ext:{d['pid']}", d.get("kind") or "prepare", [], f"{title} · pelo terminal",
+                    meta={"vid": vid, "external": True})
+            j.lines.extend(_tail_lines(log))
+            j.started, j.pid = d.get("started"), d["pid"]
+            if alive:
+                j.status = "running"
+            else:
+                ok = any("PRONTO" in ln for ln in list(j.lines)[-40:])
+                j.status, j.rc, j.ended = ("ok" if ok else "error"), (0 if ok else 1), ended
+            out[j.key] = j
+        _EXT.update(t=now, jobs=out)
+        return out
+
+
+def _all_jobs() -> list[Job]:
+    return [*JOBS.values(), *external_jobs().values()]
+
+
 def jobs_list() -> dict:
-    return {"jobs": [j.summary(tail=1) for j in sorted(JOBS.values(), key=lambda j: j.started or 9e18, reverse=True)]}
+    return {"jobs": [j.summary(tail=1) for j in sorted(_all_jobs(), key=lambda j: j.started or 9e18, reverse=True)]}
 
 
 def job_log(key: str) -> dict:
-    j = JOBS.get(key)
+    j = JOBS.get(key) or external_jobs().get(key)
     if not j:
         raise ApiError("tarefa não encontrada")
     return j.summary(tail=400)
@@ -947,6 +1014,11 @@ def job_retry(key: str) -> dict:
 
 
 def job_cancel(key: str) -> dict:
+    ext = external_jobs().get(key)
+    if ext and ext.status == "running":
+        _kill_orphan(ext.pid)
+        _EXT["t"] = 0.0
+        return {"ok": True}
     j = JOBS.get(key)
     if not j:
         raise ApiError("tarefa não encontrada")
@@ -1193,7 +1265,7 @@ def shorts_regen(vid, avoid=True) -> dict:
     out_dir = _source_dir(vid)
     if not (shutil.which("claude") or shutil.which("claude.exe")):
         raise ApiError("não achei o Claude Code (comando claude) no PATH desta máquina")
-    if not (WORK / vid / "source.mp4").is_file():
+    if not stream.has_media(WORK / vid):
         raise ApiError("o vídeo baixado (work/<id>/source.mp4) não existe mais: prepare de novo antes")
     busy = [j for k, j in JOBS.items() if j.status in ("queued", "running", "waiting")
             and (k == f"shorts:{vid}" or k.startswith(f"render:{vid}:") or k == f"thumbs:{vid}")]
@@ -1432,6 +1504,54 @@ MUSIC_DIR = ROOT / "assets" / "music"
 MUSIC_MINE = MUSIC_DIR / "meus"
 MUSIC_EXT = (".mp3", ".wav", ".m4a", ".ogg", ".flac")
 MUSIC_LUFS = -24.0  # = render.py --music-lufs
+MUSIC_MUTE = -70.0  # galeria grava isto p/ "sem música" (render.py: <= -60 não mistura a trilha)
+
+
+def music_default(vid: str) -> float:
+    """Volume padrão da trilha do vídeo: live (stream.py) usa um mais baixo."""
+    return stream.MUSIC_LUFS if stream.is_stream(WORK / str(vid)) else MUSIC_LUFS
+
+
+def music_volume(source, clip=None, music_lufs=None, all_clips=False) -> dict:
+    """Volume da trilha de um corte (ou de todos do vídeo) + render de novo. music_lufs None =
+    voltar ao padrão; <= -60 = sem música (tira o crédito da descrição; voltar o volume devolve)."""
+    vid = str(source)
+    out_dir = _source_dir(vid)
+    p = _clips_file(vid)
+    dflt = music_default(vid)
+    v = None if music_lufs is None else float(music_lufs)
+    if v is not None:
+        v = MUSIC_MUTE if v <= -60 else max(-45.0, min(-14.0, round(v, 1)))
+    with CLIPS_LOCK:
+        data = _load(p, {})
+        targets = [c for c in data.get("clips", []) if all_clips or int(c.get("id", -1)) == int(clip)]
+        if not targets:
+            raise ApiError("corte não encontrado")
+        for c in targets:
+            if not c.get("music"):
+                continue
+            if v is None or v == dflt:
+                c.pop("music_lufs", None)
+            else:
+                c["music_lufs"] = v
+            mute = v is not None and v <= -60
+            c["description"] = _set_music_credit(c.get("description", ""), "" if mute else music_credit(c["music"]))
+        _save_clips(p, data)
+    status = load_status(out_dir)
+    done = []
+    for c in targets:
+        if not c.get("music"):
+            continue
+        cid = int(c["id"])
+        status[str(cid)] = "revisar"
+        j = JOBS.get(f"render:{vid}:{cid}")
+        if not (j and j.status in ("queued", "running")):
+            _add_job(render_job(vid, cid))
+        done.append(cid)
+    save_status(out_dir, status)
+    if not done:
+        raise ApiError("esse corte não tem música")
+    return {"ok": True, "clips": done, "music_lufs": v if v is not None else dflt}
 
 
 def music_tracks() -> list[dict]:
@@ -1498,11 +1618,12 @@ def trim_info(source, clip) -> dict:
                 keep.append({"i": i, "w": w["w"], "s": w["s"], "e": w["e"], "p": w.get("p", 1),
                              "fixed": bool(w.get("fixed"))})
     keep.sort(key=lambda w: w["i"])
-    src = WORK / vid / "source.mp4"
     info = _load(WORK / vid / "info.json", {})
-    return {"segments": segs, "words": keep, "source_url": f"/source/{quote(vid)}" if src.exists() else None,
+    # live (stream.py): no source.mp4, the editor plays the live's audio (same clock as words.json)
+    return {"segments": segs, "words": keep, "source_url": f"/source/{quote(vid)}" if stream.has_media(WORK / vid) else None,
             "backup": (WORK / vid / "clips.json.bak").exists(), "title": c.get("title", ""),
-            "music": c.get("music"), "music_lufs": c.get("music_lufs", MUSIC_LUFS), "music_default": MUSIC_LUFS,
+            "music": c.get("music"), "music_lufs": c.get("music_lufs", music_default(vid)), "music_default": music_default(vid),
+            "hold": c.get("hold") or [],
             "duration": info.get("duration") or (words[-1]["e"] if words else 0)}
 
 
@@ -1612,7 +1733,8 @@ def _fix_words(vid: str, fixes, fix_all: bool = False) -> int:
     return n
 
 
-def trim_save(source, clip, segments, fixes=None, fix_all=False, music=False, music_lufs=None) -> dict:
+def trim_save(source, clip, segments, fixes=None, fix_all=False, music=False, music_lufs=None,
+              hold=None) -> dict:
     vid, cid = str(source), int(clip)
     out_dir = _source_dir(vid)
     if not isinstance(segments, list) or not segments:
@@ -1648,9 +1770,16 @@ def trim_save(source, clip, segments, fixes=None, fix_all=False, music=False, mu
                 c["music"] = music
             else:
                 c.pop("music", None)
+        if hold is not None:  # trechos com "manter pausas" (render.py não corta silêncio dentro)
+            hs = [[round(float(a), 3), round(float(b), 3)] for a, b in hold if float(b) > float(a)]
+            if hs:
+                c["hold"] = hs
+            else:
+                c.pop("hold", None)
         if music_lufs is not None:
-            v = max(-40.0, min(-14.0, round(float(music_lufs), 1)))
-            if v == MUSIC_LUFS:
+            v = float(music_lufs)
+            v = MUSIC_MUTE if v <= -60 else max(-45.0, min(-14.0, round(v, 1)))
+            if v == music_default(vid):
                 c.pop("music_lufs", None)
             else:
                 c["music_lufs"] = v
@@ -1671,7 +1800,7 @@ def rerender_all(source, include_published=False) -> dict:
     skipped unless asked: the uploaded copy would not change anyway. Status is kept."""
     vid = str(source)
     out_dir = _source_dir(vid)
-    if not (WORK / vid / "source.mp4").is_file():
+    if not stream.has_media(WORK / vid):
         raise ApiError("o vídeo baixado (work/<id>/source.mp4) não existe mais: prepare de novo")
     status = load_status(out_dir)
     ids = sorted(int(k) for k in _load(out_dir / "results.json", {}))
@@ -1699,11 +1828,15 @@ def delete_source(source) -> dict:
             and (k.startswith(f"render:{vid}:") or k in (f"shorts:{vid}", f"prepare:{vid}", f"thumbs:{vid}"))]
     if busy:
         raise ApiError("há tarefas rodando para esse vídeo: espere terminar")
+    freed = 0
+    parts = WORK / vid / "parts"  # live: HD stretches of the clips (fetched again on re-render)
+    if parts.is_dir():
+        freed += _size(parts)
+        shutil.rmtree(parts, ignore_errors=True)
     f = WORK / vid / "source.mp4"
-    if not f.is_file():
-        return {"ok": True, "freed": 0}
-    freed = f.stat().st_size
-    f.unlink()
+    if f.is_file():
+        freed += f.stat().st_size
+        f.unlink()
     return {"ok": True, "freed": freed}
 
 
@@ -2006,6 +2139,41 @@ def _auto_discover_loop() -> None:
             print(f"busca diária: {e}", flush=True)
 
 
+# ---------- modo streamer: as lives do próprio canal no lugar de "Vídeos em alta" ----------
+_LIVES: dict = {"t": 0.0, "url": None, "items": [], "error": None}
+_LIVES_LOCK = threading.Lock()
+
+
+def recent_lives(force=False) -> dict:
+    """Últimas lives do canal do perfil ativo (aba /streams), com o estado de cada uma aqui."""
+    p = active_profile(_channels_cfg())
+    url = (p or {}).get("yt_url")
+    if not url:
+        return {"items": [], "error": "o perfil não tem o link do canal (edite o perfil)"}
+    with _LIVES_LOCK:
+        if force or _LIVES["url"] != url or time.time() - _LIVES["t"] > 600:
+            import yt_dlp
+            from common import ydl_auth
+            try:
+                with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "extract_flat": True,
+                                       "playlistend": 8, **ydl_auth()}) as ydl:
+                    info = ydl.extract_info(url.rstrip("/") + "/streams", download=False)
+                items = [{"id": e["id"], "title": e.get("title") or e["id"], "duration": e.get("duration"),
+                          "live": e.get("live_status")} for e in info.get("entries") or [] if e.get("id")]
+                _LIVES.update(t=time.time(), url=url, items=items, error=None)
+            except Exception as e:  # noqa: BLE001 - sem internet / YouTube recusou: mostra o motivo
+                _LIVES.update(t=time.time(), url=url, items=_LIVES["items"] if _LIVES["url"] == url else [],
+                              error=_plain_error(str(e)))
+        items, err = [dict(x) for x in _LIVES["items"]], _LIVES["error"]
+    for it in items:
+        vid = it["id"]
+        it["prepared"] = (WORK / vid / "words.json").exists()
+        it["clips"] = len(_load(OUTPUT / vid / "results.json", {}))
+        j = _latest_job(vid)
+        it["job"] = j.summary() if j else None
+    return {"items": items, "error": err}
+
+
 def discover_data(run=None) -> dict:
     cfg = _channels_cfg()
     pd = profiles_data(cfg)
@@ -2047,6 +2215,7 @@ def discover_data(run=None) -> dict:
 def _latest_job(vid: str) -> Job | None:
     """The job that tells this video's story right now: /shorts over prepare, live over finished."""
     js = [j for j in (JOBS.get(f"shorts:{vid}"), JOBS.get(f"prepare:{vid}")) if j]
+    js += [j for j in external_jobs().values() if j.kind == "prepare" and j.meta.get("vid") == vid]
     js.sort(key=lambda j: (j.status in ("queued", "running", "waiting"), j.started or j.ended or 0), reverse=True)
     return js[0] if js else None
 
@@ -2058,7 +2227,7 @@ def prepared_sources() -> list[dict]:
     if not WORK.is_dir():
         return out
     ids = {wd.name for wd in WORK.iterdir() if wd.is_dir() and not wd.name.startswith(".") and wd.name != "discover"}
-    ids |= {j.meta.get("vid") for j in JOBS.values() if j.kind in ("prepare", "shorts") and j.meta.get("vid")}
+    ids |= {j.meta.get("vid") for j in _all_jobs() if j.kind in ("prepare", "shorts") and j.meta.get("vid")}
     cfg = load_discover_cfg()
     act, pids = active_id(cfg), {p["id"] for p in profiles(cfg)}
     for vid in ids:
@@ -2280,7 +2449,7 @@ def version() -> dict:
     busy = _busy_jobs()
     return {"boot": BOOT, "ui": _ui_mtime(),
             "pending": LIFE["pending"], "running": len(busy),
-            "jobs": [j.summary() for j in JOBS.values()
+            "jobs": [j.summary() for j in _all_jobs()  # + os rodados pelo terminal (common.track_run)
                      if j.status in ("queued", "running", "waiting") or (j.ended and time.time() - j.ended < 120)]}
 
 
@@ -2291,9 +2460,10 @@ POST_ROUTES = {
     "/api/cover/suggest": lambda d: cover_suggest(d["source"], d.get("clip")),
     "/api/cover/delete": lambda d: cover_delete(d["source"], d["clip"], d["file"]),
     "/api/trim": lambda d: trim_save(d["source"], d["clip"], d["segments"], d.get("fixes"), d.get("fix_all"),
-                                     d.get("music", False), d.get("music_lufs")),
+                                     d.get("music", False), d.get("music_lufs"), d.get("hold")),
     "/api/music/upload": lambda d: music_upload(d.get("name"), d["data"]),
     "/api/rerender": lambda d: rerender(d["source"], d["clip"]),
+    "/api/music/volume": lambda d: music_volume(d["source"], d.get("clip"), d.get("music_lufs"), d.get("all", False)),
     "/api/rerender-all": lambda d: rerender_all(d["source"], d.get("include_published", False)),
     "/api/delete-source": lambda d: delete_source(d["source"]),
     "/api/shorts/run": lambda d: shorts_run(d["id"]),
@@ -2354,9 +2524,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(collect())
         if path == "/api/profiles":
             return self._json(profiles_data())
+        if path == "/api/lives":
+            q = parse_qs(urlparse(self.path).query)
+            return self._json(recent_lives(bool(q.get("force"))))
         if path == "/api/discover":
             q = parse_qs(urlparse(self.path).query)
-            return self._json(discover_data((q.get("run") or [None])[0]))
+            d = discover_data((q.get("run") or [None])[0])
+            d["streamer"] = bool(_channels_cfg().get("streamer"))  # instalação de streamer: tela simplificada
+            return self._json(d)
         if path == "/api/music":
             return self._json({"tracks": music_tracks(), "default": MUSIC_LUFS})
         if path == "/api/jobs":
@@ -2398,7 +2573,11 @@ class Handler(BaseHTTPRequestHandler):
             vid = unquote(path[len("/source/"):])
             if not SRC_RE.match(vid):
                 return self._send(404, b"not found", "text/plain")
-            return self._video(WORK, f"{vid}/source.mp4")
+            try:
+                media = stream.media(WORK / vid)
+            except FileNotFoundError:
+                return self._send(404, b"not found", "text/plain")
+            return self._video(WORK, f"{vid}/{media.name}")
         self._send(404, b"not found", "text/plain")
 
     def _video(self, base: Path, rel: str):

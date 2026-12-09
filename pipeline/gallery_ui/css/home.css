@@ -173,6 +173,8 @@ button.stat.hero:hover:not(:disabled){border-color:var(--btn);filter:brightness(
   .mine .mgrid{grid-template-columns:1fr}
   .disc{grid-column:2}
   .home:has(#mine[hidden]) .disc{grid-column:1/-1}
+  .lives{grid-column:2;grid-row:3;margin-top:0}  /* modo streamer: lives no lugar de "em alta" */
+  .home:has(#mine[hidden]) .lives{grid-column:1/-1;grid-row:auto}
 }
 @media (max-width:900px){
   .home{padding:4px 12px 24px}

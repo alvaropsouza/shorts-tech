@@ -341,3 +341,14 @@ body[data-view=desk] .pend{display:none}
 /* modo foco (F): só o player e a barra de revisão */
 body.focus .desk{grid-template-columns:minmax(0,1fr)}
 body.focus .desk>.clips,body.focus .desk>.panel{display:none}
+
+/* volume da trilha (aba Editar) */
+.musvol{display:flex;align-items:center;gap:10px}
+.musvol input[type=range]{flex:1;accent-color:var(--ink)}
+.musvol span{min-width:130px;font-size:13px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.musact{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px}
+.musact .musall{font-size:13px;color:var(--ink-2);display:flex;align-items:center;gap:6px}
+
+/* modo streamer: sem "Vídeos em alta" */
+body.streamer .disc, body.streamer .dsep{display:none}
+.lives{margin-top:28px}

@@ -16,6 +16,31 @@ escolhe momentos e escreve títulos; scripts Python locais fazem download, trans
   trecho são congelados (`flash_plan`). `results.json` → `camera_cuts`. Loudness em 2 passadas (linear), áudio final 48 kHz, WAVs do tmp apagados.
   `results.json` → `qa` (lint: abertura fraca, termina em conectivo, duração, palavras incertas),
   mostrado como aviso na galeria. `--out-dir` p/ testar sem sobrescrever output/.
+- **Modo live** (`pipeline/stream.py`; live encerrada ≥ 2 h ou `prepare.py --stream on`): baixa só o áudio
+  original (`audio.m4a`, ~60 MB/h; 1080p60 de 7 h = 20 GB) + replay do chat (`chat.txt`, opcional: canal do
+  3D TV quase não tem chat no YouTube) → `stream.json` marca o workdir, `candidates.md` = 30 picos (voz alta +
+  palavras de reação na fala + chat) com a fala em volta, `layout.json`/`layout.jpg` = janela do jogo (retângulo
+  15:11 por votação de bordas longas) + cam (rosto YuNet fora do jogo + bordas da overlay, ex. barra do LivePix).
+  Render: `render_live_clip` baixa só o trecho do corte em HD (`work/<id>/parts/<ini>_<fim>.mp4`, ffmpeg -ss no
+  HLS + áudio local, re-encode 30 fps = sincronia exata), desloca words/segments p/ o tempo do trecho, layout
+  `"stream"` (`StreamComposer`: cam 1080×672 em cima, jogo aproximado no personagem embaixo; cam re-detectada
+  por corte), `max_gap` 1 s, legenda em y 760; `keeps` voltam no tempo da live. Galeria: editor toca o áudio
+  da live; "liberar" apaga `parts/`. Perfil `3d-tv-tibia` (canal do 3D TV, cortes p/ ele).
+  `hold` no clips.json (`[[ini, fim]]`, tempo da live/vídeo): dentro, `build_keeps` não corta silêncio
+  (morte/drop/reação muda); editor de trechos tem "manter pausas" por trecho (`/api/trim` → `hold`).
+  Volume da trilha na aba Editar (`/api/music/volume`, por corte ou todos; ≤ -60 = sem música, tira o
+  crédito); padrão de live `stream.MUSIC_LUFS` -30 (podcast -24).
+- **Instalador p/ streamer** (`instalar/`): `instalar/pacote.ps1` gera `dist/mesa-de-corte-<data>.zip` (arquivos
+  do git sem discover.json/docs/.vscode) → ele extrai e roda `instalar.bat` (winget: Git, FFmpeg, Deno, Python
+  3.14; Claude Code oficial; venv sem `nvidia-*` se não há NVIDIA; baixa Whisper/YuNet/fonte; `discover.json` de
+  `instalar/perfil-3dtv.json`; atalho "Clipes 3D TV" → `iniciar.bat`/`iniciar.ps1`: git pull se for clone, pip
+  se requirements mudou, `claude auth status`/login, sobe a galeria). `-SemAtalho -Auto` p/ testar.
+  `discover.json` → `"streamer": true` = modo streamer: sem "Vídeos em alta", seção "Lives do canal"
+  (`/api/lives`: aba /streams do `yt_url` do perfil, cache 10 min, "Cortar esta live" = prepare + /shorts).
+- Rodados fora da galeria (terminal, /shorts num chat): `common.track_run` grava `work/.runs/<pid>.json|.log`;
+  galeria mostra como tarefa "· pelo terminal" (gaveta, card, progresso; cancelar mata o pid). Jobs da
+  galeria têm `SHORTS_GALLERY_JOB=1` e não gravam marcador. Card da tela inicial recarrega quando aparece
+  tarefa nova de prepare/shorts (antes só se já sabia de algo rodando).
 - `pipeline/frames.py <workdir|video> <tempos...>` → contact sheet JPG para inspeção visual
 - `pipeline/thumbs.py output/<id>|--all` → 3 melhores quadros de capa por corte (`capas/`, `thumbs.json`);
   roda sozinho no fim do render (`--no-thumbs` desliga). Detector de mãos (o mais lento) só nos finalistas.
